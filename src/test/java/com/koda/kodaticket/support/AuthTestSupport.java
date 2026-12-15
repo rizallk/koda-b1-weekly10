@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.koda.kodaticket.user.dto.AuthDto;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -15,9 +17,9 @@ public final class AuthTestSupport {
   }
 
   public static String loginAndGetToken(MockMvc mockMvc, ObjectMapper objectMapper,
-      String username, String password) throws Exception {
+      String usernameOrEmail, String password) throws Exception {
     String body = objectMapper.writeValueAsString(
-        java.util.Map.of("username", username, "password", password));
+        new AuthDto.LoginRequest(usernameOrEmail, password));
 
     String response = mockMvc.perform(post("/api/v1/auth/login")
         .contentType(MediaType.APPLICATION_JSON)

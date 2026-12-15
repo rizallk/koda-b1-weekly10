@@ -8,6 +8,7 @@ target/
 /fixtures/
 /downloaded-*
 !**/kodaticket/storage
+kodaticket_context.txt
 
 ### STS ###
 .apt_generated

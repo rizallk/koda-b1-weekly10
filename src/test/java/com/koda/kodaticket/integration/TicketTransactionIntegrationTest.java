@@ -29,7 +29,6 @@ import com.koda.kodaticket.team.repository.SupportTeamMemberRepository;
 import com.koda.kodaticket.team.repository.SupportTeamRepository;
 import com.koda.kodaticket.ticket.dto.TicketDto;
 import com.koda.kodaticket.ticket.history.repository.TicketHistoryRepository;
-import com.koda.kodaticket.ticket.history.service.TicketHistoryService;
 import com.koda.kodaticket.ticket.model.Ticket;
 import com.koda.kodaticket.ticket.repository.TicketRepository;
 import com.koda.kodaticket.ticket.service.TicketService;
@@ -48,8 +47,6 @@ class TicketTransactionIntegrationTest {
   @Autowired
   private TicketRepository ticketRepository;
   @Autowired
-  private TicketHistoryRepository ticketHistoryRepository;
-  @Autowired
   private UserRepository userRepository;
   @Autowired
   private RoleRepository roleRepository;
@@ -61,7 +58,7 @@ class TicketTransactionIntegrationTest {
   private CategoryRepository categoryRepository;
 
   @MockitoSpyBean
-  private TicketHistoryService ticketHistoryService;
+  private TicketHistoryRepository ticketHistoryRepository;
 
   private User supervisor;
   private User agent;
@@ -69,7 +66,7 @@ class TicketTransactionIntegrationTest {
 
   @BeforeEach
   void setUp() {
-    reset(ticketHistoryService);
+    reset(ticketHistoryRepository);
     ticketHistoryRepository.deleteAll();
     ticketRepository.deleteAll();
     supportTeamMemberRepository.deleteAll();
@@ -77,9 +74,9 @@ class TicketTransactionIntegrationTest {
     supportTeamRepository.deleteAll();
     userRepository.deleteAll();
 
-    Role reqRole = roleRepository.findByName("REQUESTER").orElseThrow();
-    Role supRole = roleRepository.findByName("SUPERVISOR").orElseThrow();
-    Role agentRole = roleRepository.findByName("AGENT").orElseThrow();
+    Role reqRole = roleRepository.findByCode(Role.RoleCode.REQUESTER).orElseThrow();
+    Role supRole = roleRepository.findByCode(Role.RoleCode.SUPERVISOR).orElseThrow();
+    Role agentRole = roleRepository.findByCode(Role.RoleCode.AGENT).orElseThrow();
 
     User requester = userRepository.save(TestDataFactory.user(null, "req.tx", "req.tx@koda.local", true, reqRole));
     supervisor = userRepository.save(TestDataFactory.user(null, "sup.tx", "sup.tx@koda.local", true, supRole));
@@ -98,7 +95,7 @@ class TicketTransactionIntegrationTest {
   @DisplayName("Rollback @Transactional: jika pencatatan TicketHistory gagal, assignment ticket ikut di-rollback")
   void assignTicket_WhenHistoryFails_ShouldRollbackTicketUpdate() {
     doThrow(new RuntimeException("Database error saat insert ticket_histories"))
-        .when(ticketHistoryService).recordAssignment(any(), any(), any(), any());
+        .when(ticketHistoryRepository).save(any());
 
     SecurityContextHolder.getContext().setAuthentication(
         new UsernamePasswordAuthenticationToken(
@@ -110,6 +107,7 @@ class TicketTransactionIntegrationTest {
           .isInstanceOf(RuntimeException.class);
     } finally {
       SecurityContextHolder.clearContext();
+      reset(ticketHistoryRepository);
     }
 
     Ticket afterRollback = ticketRepository.findById(ticket.getId()).orElseThrow();

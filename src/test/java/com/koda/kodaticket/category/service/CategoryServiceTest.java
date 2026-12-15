@@ -41,7 +41,7 @@ class CategoryServiceTest {
   @Test
   @DisplayName("Create Category: berhasil menghubungkan Category ke SupportTeam aktif untuk automatic routing")
   void createCategory_WithActiveSupportTeam_ShouldSucceed() {
-    SupportTeam itSupport = TestDataFactory.supportTeam(10L, "IT Support", true);
+    SupportTeam itSupport = TestDataFactory.supportTeam(10L, "IT_SUPPORT", "IT Support", true);
     when(supportTeamRepository.findById(10L)).thenReturn(Optional.of(itSupport));
     when(categoryRepository.save(any(Category.class))).thenAnswer(inv -> {
       Category c = inv.getArgument(0);
@@ -63,10 +63,14 @@ class CategoryServiceTest {
   @Test
   @DisplayName("Create Category: menolak jika target SupportTeam tidak aktif")
   void createCategory_WhenSupportTeamInactive_ShouldThrowRuleViolation() {
-    SupportTeam inactiveTeam = TestDataFactory.supportTeam(10L, "Legacy Team", false);
+    SupportTeam inactiveTeam = TestDataFactory.supportTeam(10L, "LEGACY_TEAM", "Legacy Team", false);
     when(supportTeamRepository.findById(10L)).thenReturn(Optional.of(inactiveTeam));
 
-    var request = new CategoryDto.CreateRequest("Hardware", "Perangkat keras kantor", 10L);
+    var request = new CategoryDto.CreateRequest(
+        10L,
+        "CAT-HW",
+        "Hardware",
+        "Perangkat keras kantor");
 
     assertThatThrownBy(() -> categoryService.create(request))
         .isInstanceOf(CategoryRuleViolationException.class);
@@ -76,8 +80,8 @@ class CategoryServiceTest {
   @Test
   @DisplayName("Delete Category: menolak penghapusan kategori yang masih digunakan oleh ticket")
   void deleteCategory_WhenUsedByTickets_ShouldThrowRuleViolation() {
-    SupportTeam itSupport = TestDataFactory.supportTeam(10L, "IT Support", true);
-    Category category = TestDataFactory.category(100L, "Hardware", itSupport, true);
+    SupportTeam itSupport = TestDataFactory.supportTeam(10L, "IT_SUPPORT", "IT Support", true);
+    Category category = TestDataFactory.category(100L, "CAT-HW", "Hardware", itSupport, true);
 
     when(categoryRepository.findById(100L)).thenReturn(Optional.of(category));
     when(ticketRepository.existsByCategoryId(100L)).thenReturn(true);

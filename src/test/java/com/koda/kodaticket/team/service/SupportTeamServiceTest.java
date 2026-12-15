@@ -20,6 +20,7 @@ import com.koda.kodaticket.support.TestDataFactory;
 import com.koda.kodaticket.team.dto.SupportTeamDto;
 import com.koda.kodaticket.team.exception.SupportTeamRuleViolationException;
 import com.koda.kodaticket.team.model.SupportTeam;
+import com.koda.kodaticket.team.model.SupportTeamMember;
 import com.koda.kodaticket.team.repository.SupportTeamMemberRepository;
 import com.koda.kodaticket.team.repository.SupportTeamRepository;
 import com.koda.kodaticket.ticket.repository.TicketRepository;
@@ -45,14 +46,16 @@ class SupportTeamServiceTest {
   @Test
   @DisplayName("Add Member: menolak menambahkan user yang statusnya non-aktif ke Support Team")
   void addMember_WhenUserInactive_ShouldThrowRuleViolation() {
-    SupportTeam team = TestDataFactory.supportTeam(10L, "IT Support", true);
-    Role agentRole = TestDataFactory.role(2L, "AGENT");
+    SupportTeam team = TestDataFactory.supportTeam(10L, "IT_SUPPORT", "IT Support", true);
+    Role agentRole = TestDataFactory.role(2L, Role.RoleCode.AGENT);
     User inactiveUser = TestDataFactory.user(5L, "agent.nonaktif", "inactive@koda.local", false, agentRole);
 
     when(supportTeamRepository.findById(10L)).thenReturn(Optional.of(team));
     when(userRepository.findById(5L)).thenReturn(Optional.of(inactiveUser));
 
-    assertThatThrownBy(() -> supportTeamService.addMember(10L, new SupportTeamDto.AddMemberRequest(5L)))
+    var request = new SupportTeamDto.AddMemberRequest(5L, SupportTeamMember.MemberRole.AGENT);
+
+    assertThatThrownBy(() -> supportTeamService.addMember(10L, request))
         .isInstanceOf(SupportTeamRuleViolationException.class);
     verify(supportTeamMemberRepository, never()).save(any());
   }
@@ -60,18 +63,18 @@ class SupportTeamServiceTest {
   @Test
   @DisplayName("Deactivate Team: mengubah status active tim menjadi false")
   void deactivateTeam_ShouldMarkTeamAsInactive() {
-    SupportTeam team = TestDataFactory.supportTeam(10L, "IT Support", true);
+    SupportTeam team = TestDataFactory.supportTeam(10L, "IT_SUPPORT", "IT Support", true);
     when(supportTeamRepository.findById(10L)).thenReturn(Optional.of(team));
 
-    supportTeamService.setActiveStatus(10L, false);
+    supportTeamService.updateStatus(10L, new SupportTeamDto.StatusRequest(false));
 
-    assertThat(team.isActive()).isFalse();
+    assertThat(team.getIsActive()).isFalse();
   }
 
   @Test
   @DisplayName("Delete Team: menolak penghapusan Support Team yang masih memiliki relasi ticket")
   void deleteTeam_WhenReferencedByTickets_ShouldThrowRuleViolation() {
-    SupportTeam team = TestDataFactory.supportTeam(10L, "IT Support", true);
+    SupportTeam team = TestDataFactory.supportTeam(10L, "IT_SUPPORT", "IT Support", true);
     when(supportTeamRepository.findById(10L)).thenReturn(Optional.of(team));
     when(ticketRepository.existsBySupportTeamId(10L)).thenReturn(true);
 

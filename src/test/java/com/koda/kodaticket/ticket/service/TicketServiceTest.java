@@ -3,8 +3,6 @@ package com.koda.kodaticket.ticket.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -64,41 +62,49 @@ class TicketServiceTest {
   @BeforeEach
   void setUp() {
     Role requesterRole = new Role();
-    requesterRole.setName("REQUESTER");
+    requesterRole.setCode(Role.RoleCode.REQUESTER);
+    requesterRole.setName("Requester");
 
     Role supervisorRole = new Role();
-    supervisorRole.setName("SUPERVISOR");
+    supervisorRole.setCode(Role.RoleCode.SUPERVISOR);
+    supervisorRole.setName("Supervisor");
 
     Role agentRole = new Role();
-    agentRole.setName("AGENT");
+    agentRole.setCode(Role.RoleCode.AGENT);
+    agentRole.setName("Agent");
 
     requester = new User();
     requester.setId(1L);
     requester.setUsername("rizal.req");
-    requester.setActive(true);
+    requester.setFullName("Rizal Req");
+    requester.setIsActive(true);
     requester.setRoles(Set.of(requesterRole));
 
     supervisor = new User();
     supervisor.setId(2L);
     supervisor.setUsername("andi.sup");
-    supervisor.setActive(true);
+    supervisor.setFullName("Andi Sup");
+    supervisor.setIsActive(true);
     supervisor.setRoles(Set.of(supervisorRole));
 
     agent = new User();
     agent.setId(3L);
     agent.setUsername("budi.agent");
-    agent.setActive(true);
+    agent.setFullName("Budi Agent");
+    agent.setIsActive(true);
     agent.setRoles(Set.of(agentRole));
 
     itSupportTeam = new SupportTeam();
     itSupportTeam.setId(10L);
+    itSupportTeam.setCode("IT_SUPPORT");
     itSupportTeam.setName("IT Support");
-    itSupportTeam.setActive(true);
+    itSupportTeam.setIsActive(true);
 
     hardwareCategory = new Category();
     hardwareCategory.setId(100L);
+    hardwareCategory.setCode("HARDWARE");
     hardwareCategory.setName("Hardware");
-    hardwareCategory.setActive(true);
+    hardwareCategory.setIsActive(true);
     hardwareCategory.setSupportTeam(itSupportTeam);
   }
 
@@ -114,9 +120,9 @@ class TicketServiceTest {
     });
 
     var request = new TicketDto.CreateRequest(
+        100L,
         "Laptop tidak bisa menyala",
         "Layar hitam setelah update BIOS",
-        100L,
         Ticket.TicketType.INCIDENT,
         Ticket.TicketPriority.HIGH);
 
@@ -124,22 +130,22 @@ class TicketServiceTest {
 
     assertThat(response.ticketNumber()).isNotBlank();
     assertThat(response.status()).isEqualTo(Ticket.TicketStatus.OPEN);
-    assertThat(response.supportTeamId()).isEqualTo(10L);
-    assertThat(response.assigneeId()).isNull();
-    verify(ticketHistoryService).recordCreation(any(Ticket.class), eq(requester));
+    assertThat(response.supportTeam().id()).isEqualTo(10L);
+    assertThat(response.assignee()).isNull();
+    verify(ticketRepository).save(any(Ticket.class));
   }
 
   @Test
   @DisplayName("Create Ticket: menolak kategori atau support team yang tidak aktif")
   void createTicket_WhenCategoryOrTeamInactive_ShouldThrowRuleViolation() {
-    hardwareCategory.setActive(false);
+    hardwareCategory.setIsActive(false);
     when(currentUserService.getCurrentUser()).thenReturn(requester);
     when(categoryRepository.findById(100L)).thenReturn(Optional.of(hardwareCategory));
 
     var request = new TicketDto.CreateRequest(
+        100L,
         "Monitor berkedip",
         "Kabel HDMI bermasalah",
-        100L,
         Ticket.TicketType.INCIDENT,
         Ticket.TicketPriority.MEDIUM);
 
@@ -156,15 +162,14 @@ class TicketServiceTest {
 
     when(currentUserService.getCurrentUser()).thenReturn(supervisor);
     when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndActiveTrue(10L, 2L)).thenReturn(true);
+    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 2L)).thenReturn(true);
     when(userRepository.findById(3L)).thenReturn(Optional.of(agent));
-    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndActiveTrue(10L, 3L)).thenReturn(true);
+    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 3L)).thenReturn(true);
 
     ticketService.assign(50L, new TicketDto.AssignRequest(3L, 0L));
 
     assertThat(ticket.getAssignee()).isEqualTo(agent);
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.OPEN);
-    verify(ticketHistoryService).recordAssignment(eq(ticket), eq(supervisor), isNull(), eq(agent));
   }
 
   @Test
@@ -174,7 +179,7 @@ class TicketServiceTest {
 
     when(currentUserService.getCurrentUser()).thenReturn(supervisor);
     when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndActiveTrue(10L, 2L)).thenReturn(false);
+    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 2L)).thenReturn(false);
 
     assertThatThrownBy(() -> ticketService.assign(50L, new TicketDto.AssignRequest(3L, 0L)))
         .isInstanceOf(AccessDeniedException.class);
@@ -185,36 +190,29 @@ class TicketServiceTest {
   void fullTicketLifecycle_ShouldTransitionProperlyAndSetTimestamps() {
     Ticket ticket = buildTicket(Ticket.TicketStatus.OPEN, agent);
 
-    // 1. Start Working (OPEN -> IN_PROGRESS)
     when(currentUserService.getCurrentUser()).thenReturn(agent);
     when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    ticketService.startWorking(50L, 0L);
+    ticketService.startWorking(50L, new TicketDto.VersionedActionRequest(0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.IN_PROGRESS);
 
-    // 2. Hold tanpa reason -> gagal
     assertThatThrownBy(() -> ticketService.hold(50L, new TicketDto.HoldRequest("   ", 0L)))
         .isInstanceOf(InvalidTicketRequestException.class);
 
-    // 3. Hold dengan reason (IN_PROGRESS -> PENDING)
     ticketService.hold(50L, new TicketDto.HoldRequest("Menunggu sparepart RAM dari vendor", 0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.PENDING);
 
-    // 4. Continue (PENDING -> IN_PROGRESS)
-    ticketService.continueWorking(50L, 0L);
+    ticketService.continueWorking(50L, new TicketDto.VersionedActionRequest(0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.IN_PROGRESS);
 
-    // 5. Resolve tanpa summary -> gagal
     assertThatThrownBy(() -> ticketService.resolve(50L, new TicketDto.ResolveRequest("", 0L)))
         .isInstanceOf(InvalidTicketRequestException.class);
 
-    // 6. Resolve dengan summary (IN_PROGRESS -> RESOLVED)
     ticketService.resolve(50L, new TicketDto.ResolveRequest("Modul RAM diganti dan lulus stress test", 0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.RESOLVED);
     assertThat(ticket.getResolvedAt()).isNotNull();
 
-    // 7. Confirm oleh Requester (RESOLVED -> CLOSED)
     when(currentUserService.getCurrentUser()).thenReturn(requester);
-    ticketService.confirmResolution(50L, 0L);
+    ticketService.confirmResolution(50L, new TicketDto.VersionedActionRequest(0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.CLOSED);
     assertThat(ticket.getClosedAt()).isNotNull();
   }
@@ -226,7 +224,7 @@ class TicketServiceTest {
     when(currentUserService.getCurrentUser()).thenReturn(requester);
     when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
 
-    assertThatThrownBy(() -> ticketService.confirmResolution(50L, 0L))
+    assertThatThrownBy(() -> ticketService.confirmResolution(50L, new TicketDto.VersionedActionRequest(0L)))
         .isInstanceOf(TicketRuleViolationException.class);
   }
 
