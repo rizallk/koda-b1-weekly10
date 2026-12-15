@@ -1,74 +1,81 @@
 package com.koda.kodaticket.ticket.attachment.model;
 
-import java.time.Instant;
-import java.util.UUID;
+import java.time.OffsetDateTime;
 
-import org.springframework.data.domain.Persistable;
+import com.koda.kodaticket.ticket.comment.model.TicketComment;
+import com.koda.kodaticket.ticket.model.Ticket;
+import com.koda.kodaticket.user.model.User;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.PostLoad;
-import jakarta.persistence.PostPersist;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import jakarta.persistence.Transient;
-import lombok.AccessLevel;
-import lombok.Data;
+import jakarta.persistence.UniqueConstraint;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
-@Table(name = "file_metadata")
-@Data
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class TicketAttachment implements Persistable<UUID> {
+@Table(name = "ticket_attachments", uniqueConstraints = @UniqueConstraint(name = "uq_ticket_attachments_stored_filename", columnNames = "stored_filename"))
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class TicketAttachment {
+
     @Id
-    @Column(name = "id", nullable = false, updatable = false)
-    private UUID id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-    @Column(name = "ticket_id", nullable = false, updatable = false)
-    private long ticketId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "ticket_id", nullable = false)
+    private Ticket ticket;
 
-    @Column(name = "original_filename", nullable = false, columnDefinition = "TEXT")
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "comment_id")
+    private TicketComment comment;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "uploaded_by", nullable = false)
+    private User uploadedBy;
+
+    @Column(name = "original_filename", nullable = false, length = 255)
     private String originalFilename;
 
-    @Column(name = "content_type", nullable = false, length = 150)
+    @Column(name = "stored_filename", nullable = false, length = 255)
+    private String storedFilename;
+
+    @Column(name = "storage_path", nullable = false, length = 500)
+    private String storagePath;
+
+    @Column(name = "content_type", nullable = false, length = 100)
     private String contentType;
 
+    @Column(name = "file_extension", nullable = false, length = 20)
+    private String fileExtension;
+
     @Column(name = "file_size", nullable = false)
-    private long fileSize;
+    private Long fileSize;
+
+    @Column(name = "checksum", nullable = false, length = 128)
+    private String checksum;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private Instant createdAt;
+    private OffsetDateTime createdAt;
 
-    @Transient
-    @Getter(AccessLevel.NONE)
-    private boolean newEntity = true;
-
-    public TicketAttachment(
-            UUID id,
-            Long ticketId,
-            String originalFilename,
-            String contentType,
-            long fileSize,
-            Instant createdAt) {
-        this.id = id;
-        this.ticketId = ticketId;
-        this.originalFilename = originalFilename;
-        this.contentType = contentType;
-        this.fileSize = fileSize;
-        this.createdAt = createdAt;
-    }
-
-    @Override
-    public boolean isNew() {
-        return newEntity;
-    }
-
-    @PostPersist
-    @PostLoad
-
-    private void markNotNew() {
-        newEntity = false;
+    @PrePersist
+    protected void onCreate() {
+        if (this.createdAt == null) {
+            this.createdAt = OffsetDateTime.now();
+        }
     }
 }

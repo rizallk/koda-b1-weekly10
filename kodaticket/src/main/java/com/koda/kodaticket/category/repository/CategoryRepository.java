@@ -1,17 +1,27 @@
 package com.koda.kodaticket.category.repository;
 
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.koda.kodaticket.category.model.Category;
 
 public interface CategoryRepository extends JpaRepository<Category, Long> {
-  // Optional<Category> findById(long id);
 
-  // ConcurrentMap<Long, Category> findAll();
+  @EntityGraph(attributePaths = "supportTeam")
+  List<Category> findAllByOrderByIdAsc();
 
-  // Category create(Category ticket);
+  @EntityGraph(attributePaths = "supportTeam")
+  List<Category> findAllByIsActiveTrueOrderByNameAsc();
 
-  // Optional<Category> update(Category ticket);
+  @EntityGraph(attributePaths = "supportTeam")
+  Optional<Category> findWithSupportTeamById(Long id);
 
-  // boolean deleteById(long id);
+  boolean existsByCode(String code);
+
+  boolean existsByCodeAndIdNot(String code, Long id);
+
+  boolean existsBySupportTeamId(Long supportTeamId);
 }

@@ -1,42 +1,59 @@
 package com.koda.kodaticket.category.dto;
 
+import java.time.OffsetDateTime;
+
 import com.koda.kodaticket.category.model.Category;
 
-import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
-public interface CategoryDto {
-  @Schema(name = "CategoryRequest")
-  record request(
-      @NotBlank(message = "Nama kategori wajib diisi") String name,
+public final class CategoryDto {
 
-      String description) {
-
-    public Category toCategory() {
-      return new Category(
-          name,
-          description);
-    }
+  private CategoryDto() {
   }
 
-  @Schema(name = "CategoryResponse")
-  record response(
+  public record CreateRequest(
+      @NotNull Long supportTeamId,
+      @NotBlank @Size(max = 50) String code,
+      @NotBlank @Size(max = 100) String name,
+      String description) {
+  }
+
+  public record UpdateRequest(
+      @NotNull Long supportTeamId,
+      @NotBlank @Size(max = 50) String code,
+      @NotBlank @Size(max = 100) String name,
+      String description) {
+  }
+
+  public record StatusRequest(
+      @NotNull Boolean isActive) {
+  }
+
+  public record Response(
       Long id,
+      Long supportTeamId,
+      String supportTeamCode,
+      String supportTeamName,
+      String code,
       String name,
-      String description) {
-
-    public static response from(Category category) {
-      return new response(
+      String description,
+      Boolean isActive,
+      OffsetDateTime createdAt,
+      OffsetDateTime updatedAt) {
+    public static Response from(Category category) {
+      return new Response(
           category.getId(),
+          category.getSupportTeam().getId(),
+          category.getSupportTeam().getCode(),
+          category.getSupportTeam().getName(),
+          category.getCode(),
           category.getName(),
-          category.getDescription());
+          category.getDescription(),
+          category.getIsActive(),
+          category.getCreatedAt(),
+          category.getUpdatedAt());
     }
-  }
-
-  @Schema(name = "UpdateCategoryRequest")
-  record updateRequest(
-      @NotBlank(message = "Nama kategori wajib diisi") String name,
-
-      String description) {
   }
 }

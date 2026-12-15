@@ -1,150 +1,187 @@
 package com.koda.kodaticket.ticket.dto;
 
-import java.time.Instant;
-import java.util.List;
+import java.time.OffsetDateTime;
+import java.util.Map;
 
-import com.koda.kodaticket.category.model.Category;
 import com.koda.kodaticket.ticket.model.Ticket;
 
-import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
-public interface TicketDto {
-  @Schema(name = "TicketCategorySummary")
-  record categorySummary(
+public final class TicketDto {
+
+  private TicketDto() {
+  }
+
+  public record CreateRequest(
+      @NotNull Long categoryId,
+      @NotBlank @Size(max = 200) String title,
+      @NotBlank String description,
+      @NotNull Ticket.TicketType ticketType,
+      @NotNull Ticket.TicketPriority priority) {
+  }
+
+  public record AssignRequest(
+      @NotNull Long assigneeId,
+      @NotNull Long version) {
+  }
+
+  public record VersionedActionRequest(
+      Long version) {
+  }
+
+  public record HoldRequest(
+      @NotBlank String pendingReason,
+      Long version) {
+  }
+
+  public record ResolveRequest(
+      @NotBlank String resolutionSummary,
+      Long version) {
+  }
+
+  public record ReopenRequest(
+      String reason,
+      Long version) {
+  }
+
+  public record CancelRequest(
+      @NotBlank String cancellationReason,
+      Long version) {
+  }
+
+  public record FilterRequest(
+      String keyword,
+      Long categoryId,
+      Ticket.TicketType ticketType,
+      Ticket.TicketPriority priority,
+      Ticket.TicketStatus status,
+      Long supportTeamId,
+      Long assigneeId,
+      OffsetDateTime createdFrom,
+      OffsetDateTime createdTo) {
+  }
+
+  public record UserRef(Long id, String username, String fullName) {
+  }
+
+  public record CategoryRef(Long id, String code, String name) {
+  }
+
+  public record SupportTeamRef(Long id, String code, String name) {
+  }
+
+  public record SummaryItem(
       Long id,
-      String name) {
-    public static categorySummary from(Category category) {
-      if (category == null) {
-        return null;
-      }
-      return new categorySummary(category.getId(), category.getName());
+      String ticketNumber,
+      String title,
+      Ticket.TicketType ticketType,
+      Ticket.TicketPriority priority,
+      Ticket.TicketStatus status,
+      Long version,
+      UserRef requester,
+      UserRef assignee,
+      CategoryRef category,
+      SupportTeamRef supportTeam,
+      OffsetDateTime createdAt,
+      OffsetDateTime updatedAt) {
+    public static SummaryItem from(Ticket ticket) {
+      return new SummaryItem(
+          ticket.getId(),
+          ticket.getTicketNumber(),
+          ticket.getTitle(),
+          ticket.getTicketType(),
+          ticket.getPriority(),
+          ticket.getStatus(),
+          ticket.getVersion(),
+          new UserRef(
+              ticket.getRequester().getId(),
+              ticket.getRequester().getUsername(),
+              ticket.getRequester().getFullName()),
+          ticket.getAssignee() == null ? null
+              : new UserRef(
+                  ticket.getAssignee().getId(),
+                  ticket.getAssignee().getUsername(),
+                  ticket.getAssignee().getFullName()),
+          new CategoryRef(
+              ticket.getCategory().getId(),
+              ticket.getCategory().getCode(),
+              ticket.getCategory().getName()),
+          new SupportTeamRef(
+              ticket.getSupportTeam().getId(),
+              ticket.getSupportTeam().getCode(),
+              ticket.getSupportTeam().getName()),
+          ticket.getCreatedAt(),
+          ticket.getUpdatedAt());
     }
   }
 
-  @Schema(name = "TicketPage")
-  record page(
-      List<Ticket> items,
-      Long nextCursor) {
-    public page {
-      items = items == null ? List.of() : List.copyOf(items);
-    }
-
-    public boolean hasMore() {
-      return nextCursor != null;
-    }
-  }
-
-  @Schema(name = "TicketPageResponse")
-  record pageResponse(
-      List<response> items,
-      Long nextCursor,
-      boolean hasMore) {
-    public static pageResponse from(page p) {
-      List<response> items = p.items().stream().map(response::from).toList();
-
-      return new pageResponse(items, p.nextCursor(), p.hasMore());
-    }
-  }
-
-  @Schema(name = "TicketRequest")
-  record request(
-      @NotBlank(message = "Nomor tiket wajib diisi") String ticketNumber,
-
-      @NotBlank(message = "Judul tiket wajib diisi") String title,
-
-      String description,
-
-      @NotBlank(message = "Nama pelapor wajib diisi") String reporterName,
-
-      @NotNull(message = "Category wajib diisi") @Positive(message = "Category ID harus positif") Long categoryId,
-
-      @NotNull(message = "Prioritas wajib diisi") Ticket.Priority priority,
-
-      Ticket.Status status) {
-
-    public Ticket toTicket(Category category) {
-      return new Ticket(
-          category,
-          ticketNumber,
-          title,
-          description,
-          reporterName,
-          priority,
-          status == null ? Ticket.Status.OPEN : status);
-    }
-  }
-
-  @Schema(name = "TicketResponse")
-  record response(
+  public record DetailResponse(
       Long id,
       String ticketNumber,
       String title,
       String description,
-      String reporterName,
-      categorySummary category,
-      Ticket.Priority priority,
-      Ticket.Status status,
-      Instant createdAt) {
-
-    public static response from(Ticket ticket) {
-      return new response(
+      Ticket.TicketType ticketType,
+      Ticket.TicketPriority priority,
+      Ticket.TicketStatus status,
+      String pendingReason,
+      String resolutionSummary,
+      String cancellationReason,
+      Long version,
+      UserRef requester,
+      UserRef assignee,
+      CategoryRef category,
+      SupportTeamRef supportTeam,
+      OffsetDateTime assignedAt,
+      OffsetDateTime startedAt,
+      OffsetDateTime resolvedAt,
+      OffsetDateTime closedAt,
+      OffsetDateTime cancelledAt,
+      OffsetDateTime createdAt,
+      OffsetDateTime updatedAt) {
+    public static DetailResponse from(Ticket ticket) {
+      return new DetailResponse(
           ticket.getId(),
           ticket.getTicketNumber(),
           ticket.getTitle(),
           ticket.getDescription(),
-          ticket.getReporterName(),
-          categorySummary.from(ticket.getCategory()),
+          ticket.getTicketType(),
           ticket.getPriority(),
           ticket.getStatus(),
-          ticket.getCreatedAt());
+          ticket.getPendingReason(),
+          ticket.getResolutionSummary(),
+          ticket.getCancellationReason(),
+          ticket.getVersion(),
+          new UserRef(
+              ticket.getRequester().getId(),
+              ticket.getRequester().getUsername(),
+              ticket.getRequester().getFullName()),
+          ticket.getAssignee() == null ? null
+              : new UserRef(
+                  ticket.getAssignee().getId(),
+                  ticket.getAssignee().getUsername(),
+                  ticket.getAssignee().getFullName()),
+          new CategoryRef(
+              ticket.getCategory().getId(),
+              ticket.getCategory().getCode(),
+              ticket.getCategory().getName()),
+          new SupportTeamRef(
+              ticket.getSupportTeam().getId(),
+              ticket.getSupportTeam().getCode(),
+              ticket.getSupportTeam().getName()),
+          ticket.getAssignedAt(),
+          ticket.getStartedAt(),
+          ticket.getResolvedAt(),
+          ticket.getClosedAt(),
+          ticket.getCancelledAt(),
+          ticket.getCreatedAt(),
+          ticket.getUpdatedAt());
     }
   }
 
-  @Schema(name = "UpdateTicketRequest")
-  record updateRequest(
-      @NotBlank(message = "Nomor tiket wajib diisi") String ticketNumber,
-
-      @NotBlank(message = "Judul tiket wajib diisi") String title,
-
-      String description,
-
-      @NotBlank(message = "Nama pelapor wajib diisi") String reporterName,
-
-      @NotNull(message = "Category wajib diisi") @Positive(message = "Category ID harus positif") Long categoryId,
-
-      @NotNull(message = "Prioritas wajib diisi") Ticket.Priority priority,
-
-      @NotNull(message = "Status wajib diisi") Ticket.Status status) {
-  }
-
-  @Schema(name = "TicketFilterRequest")
-  record filterRequest(
-      @Schema(description = "Cursor ID terakhir", defaultValue = "0") @PositiveOrZero Long afterId,
-
-      @Schema(description = "Jumlah data per halaman", defaultValue = "10") @Min(1) @Max(100) Integer size,
-
-      @Schema(description = "Filter berdasarkan ID kategori") @Positive Long categoryId,
-
-      @Schema(description = "Pencarian berdasarkan judul") String search,
-
-      @Schema(description = "Filter / Sort berdasarkan field tertentu") String sortBy,
-
-      @Schema(description = "Diurutkan secara menaik (ASC) atau menurun (DESC)") String orderBy) {
-    public filterRequest {
-      afterId = afterId == null ? 0L : afterId;
-      size = size == null ? 10 : size;
-
-      search = (search == null || search.isBlank()) ? null : search.strip();
-
-      sortBy = (sortBy == null || sortBy.isBlank()) ? null : sortBy.strip();
-
-      orderBy = (orderBy == null || orderBy.isBlank()) ? null : orderBy.strip();
-    }
+  public record StatusSummaryResponse(
+      long totalTickets,
+      Map<Ticket.TicketStatus, Long> countsByStatus) {
   }
 }

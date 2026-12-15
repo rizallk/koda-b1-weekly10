@@ -1,24 +1,39 @@
 package com.koda.kodaticket.ticket.attachment.dto;
 
-import java.time.Instant;
-import java.util.UUID;
+import java.time.OffsetDateTime;
 
 import com.koda.kodaticket.ticket.attachment.model.TicketAttachment;
 
-import io.swagger.v3.oas.annotations.media.Schema;
+public final class TicketAttachmentDto {
 
-public interface TicketAttachmentDto {
-  @Schema(name = "TicketAttachmentResponse")
-  record response(
-      UUID id,
-      long ticketId,
+  private TicketAttachmentDto() {
+  }
+
+  public record Response(
+      Long id,
+      Long ticketId,
+      Long commentId,
+      Long uploadedById,
+      String uploadedByUsername,
       String originalFilename,
       String contentType,
-      long fileSize,
-      Instant createdAt) {
-    public static response from(TicketAttachment attachment) {
-      return new response(attachment.getId(), attachment.getTicketId(), attachment.getOriginalFilename(),
-          attachment.getContentType(), attachment.getFileSize(), attachment.getCreatedAt());
+      String fileExtension,
+      Long fileSize,
+      String checksum,
+      OffsetDateTime createdAt) {
+    public static Response from(TicketAttachment attachment) {
+      return new Response(
+          attachment.getId(),
+          attachment.getTicket().getId(),
+          attachment.getComment() != null ? attachment.getComment().getId() : null,
+          attachment.getUploadedBy().getId(),
+          attachment.getUploadedBy().getUsername(),
+          attachment.getOriginalFilename(),
+          attachment.getContentType(),
+          attachment.getFileExtension(),
+          attachment.getFileSize(),
+          attachment.getChecksum(),
+          attachment.getCreatedAt());
     }
   }
 }

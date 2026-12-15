@@ -1,11 +1,17 @@
 package com.koda.kodaticket.ticket.model;
 
-import java.time.Instant;
-
-import org.hibernate.annotations.CreationTimestamp;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import com.koda.kodaticket.category.model.Category;
+import com.koda.kodaticket.team.model.SupportTeam;
+import com.koda.kodaticket.ticket.attachment.model.TicketAttachment;
+import com.koda.kodaticket.ticket.comment.model.TicketComment;
+import com.koda.kodaticket.ticket.history.model.TicketHistory;
+import com.koda.kodaticket.user.model.User;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,89 +22,152 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
-import lombok.AccessLevel;
+import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "tickets")
+@Table(name = "tickets", uniqueConstraints = @UniqueConstraint(name = "uq_tickets_ticket_number", columnNames = "ticket_number"))
 @Getter
 @Setter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class Ticket {
 
-  public enum Priority {
+  public enum TicketType {
+    INCIDENT,
+    SERVICE_REQUEST,
+    PROBLEM,
+    CHANGE_REQUEST
+  }
+
+  public enum TicketPriority {
     LOW,
     MEDIUM,
     HIGH,
-    URGENT
+    CRITICAL
   }
 
-  public enum Status {
+  public enum TicketStatus {
     OPEN,
     IN_PROGRESS,
+    PENDING,
     RESOLVED,
-    CLOSED
+    CLOSED,
+    CANCELLED
   }
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
-  @Column(name = "id", nullable = false, updatable = false)
-  @Setter(AccessLevel.NONE)
   private Long id;
 
-  @NotNull(message = "Category wajib diisi")
+  @Column(name = "ticket_number", nullable = false, length = 30)
+  private String ticketNumber;
+
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(name = "requester_id", nullable = false)
+  private User requester;
+
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(name = "category_id", nullable = false)
   private Category category;
 
-  @NotBlank(message = "Nomor tiket wajib diisi")
-  @Size(max = 100)
-  @Column(name = "ticket_number", nullable = false, unique = true, length = 100)
-  private String ticketNumber;
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(name = "support_team_id", nullable = false)
+  private SupportTeam supportTeam;
 
-  @NotBlank(message = "Judul tiket wajib diisi")
-  @Size(max = 100)
-  @Column(name = "title", nullable = false, length = 100)
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "assignee_id")
+  private User assignee;
+
+  @Column(name = "title", nullable = false, length = 200)
   private String title;
 
-  @Size(max = 255)
-  @Column(name = "description", length = 255)
+  @Column(name = "description", nullable = false, columnDefinition = "text")
   private String description;
 
-  @NotBlank(message = "Nama pelapor wajib diisi")
-  @Size(max = 60)
-  @Column(name = "reporter_name", nullable = false, length = 60)
-  private String reporterName;
+  @Enumerated(EnumType.STRING)
+  @Column(name = "ticket_type", nullable = false, length = 30)
+  private TicketType ticketType;
 
-  @NotNull(message = "Prioritas wajib diisi")
   @Enumerated(EnumType.STRING)
   @Column(name = "priority", nullable = false, length = 20)
-  private Priority priority;
+  private TicketPriority priority;
 
-  @NotNull(message = "Status wajib diisi")
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 20)
-  private Status status;
+  @Builder.Default
+  private TicketStatus status = TicketStatus.OPEN;
 
-  @CreationTimestamp
+  @Column(name = "pending_reason", columnDefinition = "text")
+  private String pendingReason;
+
+  @Column(name = "resolution_summary", columnDefinition = "text")
+  private String resolutionSummary;
+
+  @Column(name = "cancellation_reason", columnDefinition = "text")
+  private String cancellationReason;
+
+  @Version
+  @Column(name = "version", nullable = false)
+  private Long version;
+
+  @Column(name = "assigned_at")
+  private OffsetDateTime assignedAt;
+
+  @Column(name = "started_at")
+  private OffsetDateTime startedAt;
+
+  @Column(name = "resolved_at")
+  private OffsetDateTime resolvedAt;
+
+  @Column(name = "closed_at")
+  private OffsetDateTime closedAt;
+
+  @Column(name = "cancelled_at")
+  private OffsetDateTime cancelledAt;
+
+  @OneToMany(mappedBy = "ticket", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
+  @Builder.Default
+  private List<TicketComment> comments = new ArrayList<>();
+
+  @OneToMany(mappedBy = "ticket", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
+  @Builder.Default
+  private List<TicketAttachment> attachments = new ArrayList<>();
+
+  @OneToMany(mappedBy = "ticket", fetch = FetchType.LAZY, cascade = CascadeType.PERSIST)
+  @Builder.Default
+  private List<TicketHistory> histories = new ArrayList<>();
+
   @Column(name = "created_at", nullable = false, updatable = false)
-  @Setter(AccessLevel.NONE)
-  private Instant createdAt;
+  private OffsetDateTime createdAt;
 
-  public Ticket(Category category, String ticketNumber, String title, String description, String reporterName,
-      Priority priority, Status status) {
-    this.category = category;
-    this.ticketNumber = ticketNumber;
-    this.title = title;
-    this.description = description;
-    this.reporterName = reporterName;
-    this.priority = priority;
-    this.status = status;
+  @Column(name = "updated_at", nullable = false)
+  private OffsetDateTime updatedAt;
+
+  @PrePersist
+  protected void onCreate() {
+    OffsetDateTime now = OffsetDateTime.now();
+    if (this.createdAt == null) {
+      this.createdAt = now;
+    }
+    this.updatedAt = now;
+    if (this.status == null) {
+      this.status = TicketStatus.OPEN;
+    }
+  }
+
+  @PreUpdate
+  protected void onUpdate() {
+    this.updatedAt = OffsetDateTime.now();
   }
 }

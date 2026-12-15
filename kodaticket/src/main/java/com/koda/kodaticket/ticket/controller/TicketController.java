@@ -1,139 +1,125 @@
 package com.koda.kodaticket.ticket.controller;
 
-import java.net.URI;
 import java.util.List;
-import java.util.Objects;
 
-import org.springdoc.core.annotations.ParameterObject;
-import org.springframework.http.ProblemDetail;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import com.koda.kodaticket.ticket.dto.TicketDto;
-import com.koda.kodaticket.ticket.model.Ticket;
+import com.koda.kodaticket.ticket.history.dto.TicketHistoryDto;
 import com.koda.kodaticket.ticket.service.TicketService;
 
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Positive;
+import lombok.RequiredArgsConstructor;
 
-// @CrossOrigin(origins = "http://localhost:5173")
-@Tag(name = "Ticket", description = "Ticket Management API")
 @RestController
 @RequestMapping("/api/v1/tickets")
+@RequiredArgsConstructor
 public class TicketController {
-  private final TicketService service;
 
-  public TicketController(TicketService service) {
-    this.service = Objects.requireNonNull(service);
-  }
+  private final TicketService ticketService;
 
-  @Operation(summary = "Get Ticket by ID")
-  @ApiResponses({
-      @ApiResponse(responseCode = "200", description = "Ticket found"),
-      @ApiResponse(responseCode = "400", description = "Invalid ticket ID", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class))),
-      @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-  })
-  @GetMapping("/{id}")
-  public ResponseEntity<TicketDto.response> findById(@PathVariable long id) {
-    if (id <= 0) {
-      return ResponseEntity.badRequest().build();
-    }
-
-    return ResponseEntity.of(service.findById(id).map(TicketDto.response::from));
-  }
-
-  @Operation(summary = "Get All Tickets")
-  @ApiResponses({
-      @ApiResponse(responseCode = "200", description = "Tickets found"),
-  })
-  @GetMapping("/all")
-  public ResponseEntity<List<TicketDto.response>> findAll() {
-    List<TicketDto.response> response = service.findAll().stream()
-        .map(TicketDto.response::from)
-        .toList();
-
-    return ResponseEntity.ok(response);
-  }
-
-  // Pagination
-  @Operation(summary = "Get All Tickets with Pagination")
-  @ApiResponses({
-      @ApiResponse(responseCode = "200", description = "Tickets with pagination found"),
-  })
-  @GetMapping
-  public ResponseEntity<TicketDto.pageResponse> findPage(
-      @Valid @ParameterObject TicketDto.filterRequest filters) {
-    var page = service.findPage(filters);
-    var response = TicketDto.pageResponse.from(page);
-
-    return ResponseEntity.ok(response);
-  }
-
-  @Operation(summary = "Create Ticket")
-  @ApiResponses({
-      @ApiResponse(responseCode = "201", description = "Ticket created successfully"),
-      @ApiResponse(responseCode = "400", description = "Invalid ticket", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class))),
-      @ApiResponse(responseCode = "404", description = "Category not found", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-  })
   @PostMapping
-  public ResponseEntity<TicketDto.response> create(@Valid @RequestBody TicketDto.request request) {
-    Ticket createdTicket = service.create(request);
-
-    URI location = ServletUriComponentsBuilder
-        .fromCurrentRequest()
-        .path("/{id}")
-        .buildAndExpand(createdTicket.getId())
-        .toUri();
-
-    return ResponseEntity.created(location).body(TicketDto.response.from(createdTicket));
+  @PreAuthorize("hasRole('REQUESTER')")
+  public ResponseEntity<TicketDto.DetailResponse> create(@Valid @RequestBody TicketDto.CreateRequest request) {
+    return ResponseEntity.status(HttpStatus.CREATED).body(ticketService.create(request));
   }
 
-  @Operation(summary = "Update Ticket")
-  @ApiResponses({
-      @ApiResponse(responseCode = "200", description = "Ticket updated successfully"),
-      @ApiResponse(responseCode = "400", description = "Invalid ticket", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class))),
-      @ApiResponse(responseCode = "404", description = "Ticket or Category not found", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-  })
-  @PutMapping("/{id}")
-  public ResponseEntity<TicketDto.response> update(
-      @PathVariable @Positive long id,
-      @Valid @RequestBody TicketDto.updateRequest req) {
-    return ResponseEntity.of(
-        service.update(
-            id,
-            req.ticketNumber(),
-            req.title(),
-            req.description(),
-            req.reporterName(),
-            req.categoryId(),
-            req.priority(),
-            req.status())
-            .map(TicketDto.response::from));
+  @GetMapping
+  public ResponseEntity<Page<TicketDto.SummaryItem>> findAll(
+      @ModelAttribute TicketDto.FilterRequest filter,
+      @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+    return ResponseEntity.ok(ticketService.findAll(filter, pageable));
   }
 
-  @Operation(summary = "Delete Ticket")
-  @ApiResponses({
-      @ApiResponse(responseCode = "204", description = "Ticket deleted successfully"),
-      @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-  })
-  @DeleteMapping("/{id}")
-  public ResponseEntity<Void> delete(@PathVariable @Positive long id) {
-    service.deleteById(id);
+  @GetMapping("/summary")
+  public ResponseEntity<TicketDto.StatusSummaryResponse> getStatusSummary() {
+    return ResponseEntity.ok(ticketService.getStatusSummary());
+  }
 
-    return ResponseEntity.noContent().build();
+  @GetMapping("/{id}")
+  public ResponseEntity<TicketDto.DetailResponse> findById(@PathVariable Long id) {
+    return ResponseEntity.ok(ticketService.findById(id));
+  }
+
+  @GetMapping("/{id}/histories")
+  public ResponseEntity<List<TicketHistoryDto.Response>> getHistories(@PathVariable Long id) {
+    return ResponseEntity.ok(ticketService.getHistories(id));
+  }
+
+  @PostMapping("/{id}/assign")
+  @PreAuthorize("hasRole('SUPERVISOR')")
+  public ResponseEntity<TicketDto.DetailResponse> assign(
+      @PathVariable Long id,
+      @Valid @RequestBody TicketDto.AssignRequest request) {
+    return ResponseEntity.ok(ticketService.assign(id, request));
+  }
+
+  @PostMapping("/{id}/start")
+  @PreAuthorize("hasRole('AGENT')")
+  public ResponseEntity<TicketDto.DetailResponse> startWorking(
+      @PathVariable Long id,
+      @RequestBody(required = false) TicketDto.VersionedActionRequest request) {
+    return ResponseEntity.ok(ticketService.startWorking(id, request));
+  }
+
+  @PostMapping("/{id}/hold")
+  @PreAuthorize("hasRole('AGENT')")
+  public ResponseEntity<TicketDto.DetailResponse> hold(
+      @PathVariable Long id,
+      @Valid @RequestBody TicketDto.HoldRequest request) {
+    return ResponseEntity.ok(ticketService.hold(id, request));
+  }
+
+  @PostMapping("/{id}/continue")
+  @PreAuthorize("hasRole('AGENT')")
+  public ResponseEntity<TicketDto.DetailResponse> continueWorking(
+      @PathVariable Long id,
+      @RequestBody(required = false) TicketDto.VersionedActionRequest request) {
+    return ResponseEntity.ok(ticketService.continueWorking(id, request));
+  }
+
+  @PostMapping("/{id}/resolve")
+  @PreAuthorize("hasRole('AGENT')")
+  public ResponseEntity<TicketDto.DetailResponse> resolve(
+      @PathVariable Long id,
+      @Valid @RequestBody TicketDto.ResolveRequest request) {
+    return ResponseEntity.ok(ticketService.resolve(id, request));
+  }
+
+  @PostMapping("/{id}/reopen")
+  @PreAuthorize("hasRole('REQUESTER')")
+  public ResponseEntity<TicketDto.DetailResponse> reopen(
+      @PathVariable Long id,
+      @RequestBody(required = false) TicketDto.ReopenRequest request) {
+    return ResponseEntity.ok(ticketService.reopen(id, request));
+  }
+
+  @PostMapping("/{id}/confirm")
+  @PreAuthorize("hasRole('REQUESTER')")
+  public ResponseEntity<TicketDto.DetailResponse> confirmResolution(
+      @PathVariable Long id,
+      @RequestBody(required = false) TicketDto.VersionedActionRequest request) {
+    return ResponseEntity.ok(ticketService.confirmResolution(id, request));
+  }
+
+  @PostMapping("/{id}/cancel")
+  @PreAuthorize("hasAnyRole('REQUESTER', 'SUPERVISOR')")
+  public ResponseEntity<TicketDto.DetailResponse> cancel(
+      @PathVariable Long id,
+      @Valid @RequestBody TicketDto.CancelRequest request) {
+    return ResponseEntity.ok(ticketService.cancel(id, request));
   }
 }

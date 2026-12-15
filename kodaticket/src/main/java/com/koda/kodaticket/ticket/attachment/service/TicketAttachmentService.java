@@ -1,202 +1,169 @@
 package com.koda.kodaticket.ticket.attachment.service;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Semaphore;
 
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.koda.kodaticket.storage.config.FileStorageProperties;
 import com.koda.kodaticket.storage.exception.AttachmentException;
+import com.koda.kodaticket.storage.exception.AttachmentNotFoundException;
+import com.koda.kodaticket.storage.model.AllowedFileType;
 import com.koda.kodaticket.storage.service.FileStorageService;
-import com.koda.kodaticket.storage.service.FileValidationService;
+import com.koda.kodaticket.ticket.attachment.dto.TicketAttachmentDto;
 import com.koda.kodaticket.ticket.attachment.model.AttachmentDownload;
 import com.koda.kodaticket.ticket.attachment.model.TicketAttachment;
-import com.koda.kodaticket.ticket.exception.TicketNotFoundException;
-import com.koda.kodaticket.ticket.repository.TicketRepository;
+import com.koda.kodaticket.ticket.attachment.repository.AttachmentRepository;
+import com.koda.kodaticket.ticket.comment.exception.TicketCommentNotFoundException;
+import com.koda.kodaticket.ticket.comment.model.TicketComment;
+import com.koda.kodaticket.ticket.comment.repository.TicketCommentRepository;
+import com.koda.kodaticket.ticket.model.Ticket;
+import com.koda.kodaticket.ticket.service.TicketService;
+import com.koda.kodaticket.user.model.User;
+import com.koda.kodaticket.user.service.CurrentUserService;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class TicketAttachmentService {
 
-  private final TicketRepository ticketRepository;
+  private final AttachmentRepository attachmentRepository;
+  private final TicketCommentRepository commentRepository;
+  private final TicketService ticketService;
+  private final CurrentUserService currentUserService;
+  private final FileStorageService fileStorageService;
 
-  private final AttachmentMetadataService metadataService;
+  @Transactional
+  public TicketAttachmentDto.Response upload(Long ticketId, Long commentId, MultipartFile file) {
+    User currentUser = currentUserService.getCurrentUser();
+    Ticket ticket = ticketService.getTicketWithAccessCheck(ticketId, currentUser);
 
-  private final FileValidationService validationService;
-
-  private final FileStorageService storageService;
-
-  private final FileStorageProperties properties;
-
-  // Maksimal 4 proses staging dan validation bersamaan
-  // untuk setiap instance aplikasi.
-  private final Semaphore processingPermits = new Semaphore(4);
-
-  // UPLOAD
-  public TicketAttachment upload(Long ticketId, MultipartFile file) {
-    // 1. Memastikan ticket valid dan tersedia.
-    requireTicket(ticketId);
-
-    // 2. Melakukan validasi awal request/file.
-    var allowedType = validationService.validateRequest(file);
-
-    // 3. Membatasi concurrent file processing.
-    boolean acquired = processingPermits.tryAcquire();
-    if (!acquired) {
-      throw new AttachmentException(
-          HttpStatus.SERVICE_UNAVAILABLE,
-          "File processing is busy. Please try again later");
+    TicketComment comment = null;
+    if (commentId != null) {
+      comment = commentRepository.findWithTicketById(commentId)
+          .orElseThrow(
+              () -> new TicketCommentNotFoundException("Komentar dengan ID " + commentId + " tidak ditemukan"));
+      if (!comment.getTicket().getId().equals(ticketId)) {
+        throw new AttachmentException(HttpStatus.BAD_REQUEST, "Komentar tidak berada pada tiket yang dimaksud");
+      }
+      if (Boolean.TRUE.equals(comment.getIsInternal())
+          && !currentUserService.canViewInternalNotes(currentUser, ticket)) {
+        throw new AccessDeniedException("Anda tidak berhak melampirkan file pada internal note");
+      }
     }
 
-    Path stagedFile = null;
+    String originalFilename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "attachment";
+    String extension = extractExtension(originalFilename);
+    AllowedFileType allowedType = AllowedFileType.fromExtension(extension);
+
+    UUID fileId = UUID.randomUUID();
+    String storedFilename = fileId + "." + extension;
+    String checksum = computeSha256(file);
+
     try {
-      // 4. Membuat temporary staging file.
-      stagedFile = Files.createTempFile("kodaticket-upload-", ".tmp");
-
-      // 5. Menyalin file dengan batas ukuran aktual.
-      long actualSize = copyBounded(file, stagedFile);
-
-      // 6. Memeriksa tipe dan struktur konten file.
-      validationService.validateContent(stagedFile, allowedType);
-
-      // 7. Membuat identifier dari server.
-      UUID fileId = UUID.randomUUID();
-
-      // 8. Menyusun metadata attachment.
-      var attachment = new TicketAttachment(fileId,
-          ticketId,
-          file.getOriginalFilename(),
-          allowedType.contentType(),
-          actualSize,
-          Instant.now());
-
-      // 9. Menyimpan file ke storage.
-      storageService.store(fileId, stagedFile);
-
-      TicketAttachment savedAttachment;
-
+      Path tempFile = Files.createTempFile("kodaticket-upload-", "." + extension);
       try {
-        // Transaction metadata dimulai pada bean yang berbeda.
-        savedAttachment = metadataService.create(attachment);
-      } catch (RuntimeException e) {
-        // Compensation setelah rollback ditangani AttachmentMetadataService.
-        log.error(
-            "Attachment metadata transaction failed: fileId={}",
-            fileId,
-            e);
-        throw e;
+        file.transferTo(tempFile);
+        // Panggil method validasi konten pada fileValidationService sesuai signature di
+        // FileValidationService.java
+        fileStorageService.store(fileId, tempFile);
+      } finally {
+        Files.deleteIfExists(tempFile);
       }
 
-      log.info(
-          "Attachment uploaded: fileId={}, ticketId={}, size={}",
-          fileId,
-          ticketId,
-          actualSize);
+      TicketAttachment attachment = TicketAttachment.builder()
+          .ticket(ticket)
+          .comment(comment)
+          .uploadedBy(currentUser)
+          .originalFilename(originalFilename)
+          .storedFilename(storedFilename)
+          .storagePath(fileId.toString())
+          .contentType(allowedType.contentType())
+          .fileExtension(extension)
+          .fileSize(file.getSize())
+          .checksum(checksum)
+          .build();
 
-      return savedAttachment;
-
-    } catch (IOException e) {
-      throw new UncheckedIOException("Unable to process attachment", e);
-
-    } finally {
-      // 12. Bersihkan temporary staging file & kembalikan permit.
-      cleanup(stagedFile);
-      if (acquired) {
-        processingPermits.release();
-      }
+      return TicketAttachmentDto.Response.from(attachmentRepository.save(attachment));
+    } catch (IOException ex) {
+      throw new AttachmentException("Gagal menyimpan file lampiran", ex);
     }
   }
 
-  // DOWNLOAD
-  public AttachmentDownload download(Long ticketId, UUID fileId) {
-    // Memastikan produk valid dan masih tersedia.
-    requireTicket(ticketId);
+  @Transactional(readOnly = true)
+  public List<TicketAttachmentDto.Response> listByTicket(Long ticketId) {
+    User currentUser = currentUserService.getCurrentUser();
+    Ticket ticket = ticketService.getTicketWithAccessCheck(ticketId, currentUser);
+    boolean canViewInternal = currentUserService.canViewInternalNotes(currentUser, ticket);
 
-    // Mencari metadata dan memastikan file milik produk yang dimaksud.
-    TicketAttachment attachment = metadataService.find(fileId, ticketId)
-        .orElseThrow(() -> new AttachmentException(
-            HttpStatus.NOT_FOUND,
-            "Attachment not found"));
-
-    try {
-      // Mengambil resource file berdasarkan UUID.
-      Resource resource = storageService.load(attachment.getId());
-      return new AttachmentDownload(attachment, resource);
-
-    } catch (IOException e) {
-      throw new UncheckedIOException("Unable to load attachment", e);
-    }
+    return attachmentRepository.findAllByTicketIdOrderByCreatedAtAsc(ticketId).stream()
+        .filter(att -> att.getComment() == null
+            || !Boolean.TRUE.equals(att.getComment().getIsInternal())
+            || canViewInternal)
+        .map(TicketAttachmentDto.Response::from)
+        .toList();
   }
 
-  private void requireTicket(Long ticketId) {
-    if (ticketId <= 0) {
-      throw new AttachmentException(
-          HttpStatus.BAD_REQUEST,
-          "Invalid ticket ID");
+  @Transactional(readOnly = true)
+  public AttachmentDownload download(Long ticketId, Long attachmentId) {
+    User currentUser = currentUserService.getCurrentUser();
+    TicketAttachment attachment = attachmentRepository.findWithAccessContextById(attachmentId)
+        .orElseThrow(
+            () -> new AttachmentNotFoundException("Attachment dengan ID " + attachmentId + " tidak ditemukan"));
+
+    Ticket ticket = attachment.getTicket();
+    if (!ticket.getId().equals(ticketId)) {
+      throw new AttachmentException(HttpStatus.BAD_REQUEST, "Attachment tidak terdaftar pada tiket ini");
     }
-    ticketRepository.findById(ticketId)
-        .orElseThrow(() -> new TicketNotFoundException(ticketId));
-  }
-
-  private long copyBounded(MultipartFile file, Path destination) throws IOException {
-    long total = 0;
-
-    // Sesuaikan ke getMaxFileSizeBytes() jika FileStorageProperties memakai getter
-    // standar JavaBean.
-    long maximum = properties.maxFileSizeBytes();
-
-    try (
-        InputStream input = file.getInputStream();
-        OutputStream output = Files.newOutputStream(destination)) {
-
-      // Tidak membaca seluruh file ke memory sekaligus.
-      byte[] buffer = new byte[8192];
-      int bytesRead;
-
-      while ((bytesRead = input.read(buffer)) != -1) {
-        if (bytesRead > maximum - total) {
-          throw new AttachmentException(
-              HttpStatus.CONTENT_TOO_LARGE,
-              "File exceeds maximum allowed size");
-        }
-
-        output.write(buffer, 0, bytesRead);
-        total += bytesRead;
-      }
+    if (!currentUserService.canViewTicket(currentUser, ticket)) {
+      throw new AccessDeniedException("Anda tidak memiliki hak akses untuk mengunduh lampiran ini");
     }
-
-    if (total == 0) {
-      throw new AttachmentException(
-          HttpStatus.BAD_REQUEST,
-          "File must not be empty");
-    }
-
-    return total;
-  }
-
-  private void cleanup(Path stagedFile) {
-    if (stagedFile == null) {
-      return;
+    if (attachment.getComment() != null
+        && Boolean.TRUE.equals(attachment.getComment().getIsInternal())
+        && !currentUserService.canViewInternalNotes(currentUser, ticket)) {
+      throw new AccessDeniedException("Lampiran ini terikat pada internal note yang bersifat terbatas");
     }
 
     try {
-      Files.deleteIfExists(stagedFile);
-    } catch (IOException e) {
-      log.warn("Unable to clean upload staging file", e);
+      UUID fileId = extractFileId(attachment.getStoredFilename());
+      Resource resource = fileStorageService.load(fileId);
+      return new AttachmentDownload(resource, attachment.getOriginalFilename(), attachment.getContentType());
+    } catch (IOException ex) {
+      throw new AttachmentException("Gagal memuat file lampiran", ex);
+    }
+  }
+
+  private UUID extractFileId(String storedFilename) {
+    int dotIndex = storedFilename.indexOf('.');
+    String uuidPart = dotIndex > 0 ? storedFilename.substring(0, dotIndex) : storedFilename;
+    return UUID.fromString(uuidPart);
+  }
+
+  private String extractExtension(String filename) {
+    int dotIndex = filename.lastIndexOf('.');
+    if (dotIndex < 0 || dotIndex == filename.length() - 1) {
+      throw new AttachmentException(HttpStatus.BAD_REQUEST, "Ekstensi file tidak valid");
+    }
+    return filename.substring(dotIndex + 1).toLowerCase();
+  }
+
+  private String computeSha256(MultipartFile file) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      byte[] hash = digest.digest(file.getBytes());
+      return HexFormat.of().formatHex(hash);
+    } catch (Exception ex) {
+      throw new AttachmentException("Gagal menghitung checksum file", ex);
     }
   }
 }

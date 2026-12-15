@@ -2,10 +2,8 @@ package com.koda.kodaticket.storage.exception;
 
 import org.springframework.http.HttpStatus;
 
-import lombok.Getter;
-
-@Getter
 public class AttachmentException extends RuntimeException {
+
   private final HttpStatus status;
 
   public AttachmentException(HttpStatus status, String message) {
@@ -13,7 +11,16 @@ public class AttachmentException extends RuntimeException {
     this.status = status;
   }
 
-  // public HttpStatus getStatus() {
-  // return status;
-  // }
+  public AttachmentException(String message) {
+    this(HttpStatus.BAD_REQUEST, message);
+  }
+
+  public AttachmentException(String message, Throwable cause) {
+    super(message, cause);
+    this.status = HttpStatus.INTERNAL_SERVER_ERROR;
+  }
+
+  public HttpStatus getStatus() {
+    return status;
+  }
 }
