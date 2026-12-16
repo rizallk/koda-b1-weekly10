@@ -1,0 +1,77 @@
+@baseUrl = http://localhost:9098/api/v1
+
+### Setup: Buat user sementara untuk diuji CRUD-nya
+# @name createTargetUser
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "user.crudtest",
+  "employeeNumber": "EMP-8810",
+  "fullName": "User CRUD Test",
+  "email": "crudtest@kodaticket.local",
+  "phone": "081299990010",
+  "password": "PasswordKuat123!"
+}
+
+### Setup: Login Admin & Requester
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "admin.kodaticket",
+  "password": "password"
+}
+
+###
+# @name loginRequester
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.rizal",
+  "password": "password"
+}
+
+@adminToken = {{loginAdmin.response.body.$.accessToken}}
+@reqToken = {{loginRequester.response.body.$.accessToken}}
+@targetUserId = {{createTargetUser.response.body.$.id}}
+
+### [READ ALL] Daftar Semua User (ADMIN) -> 200 OK
+GET {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
+
+### [READ ALL - RBAC] Akses Daftar User sebagai REQUESTER -> 403 Forbidden
+GET {{baseUrl}}/users
+Authorization: Bearer {{reqToken}}
+
+### [READ BY ID] Detail User -> 200 OK
+GET {{baseUrl}}/users/{{targetUserId}}
+Authorization: Bearer {{adminToken}}
+
+### [UPDATE ROLES] Ubah Role User -> 200 OK
+PUT {{baseUrl}}/users/{{targetUserId}}/roles
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "roles": ["REQUESTER", "AGENT"]
+}
+
+### [UPDATE STATUS] Nonaktifkan Akun User -> 200 OK
+PATCH {{baseUrl}}/users/{{targetUserId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [DELETE - NEGATIVE] Hapus User yang Masih Memiliki Relasi Tiket (ID 6 = req.rizal) -> 409 Conflict
+DELETE {{baseUrl}}/users/6
+Authorization: Bearer {{adminToken}}
+
+### [DELETE] Hapus User Bersih Tanpa Relasi -> 204 No Content
+DELETE {{baseUrl}}/users/{{targetUserId}}
+Authorization: Bearer {{adminToken}}

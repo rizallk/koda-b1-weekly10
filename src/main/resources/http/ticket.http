@@ -1,42 +1,227 @@
 @baseUrl = http://localhost:9098/api/v1
 
-### Get all tickets
-GET {{baseUrl}}/tickets/all
-
-### Get all tickets with pagination
-GET {{baseUrl}}/tickets?afterId=1&size=2
-
-### Get ticket by id
-GET {{baseUrl}}/tickets/2
-
-### Add ticket
-POST {{baseUrl}}/tickets
+### Setup: Login seluruh aktor
+# @name loginReqRizal
+POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "ticketNumber": "TKT-2026-005",
-  "categoryId": 2,
-  "title": "Aplikasi crash saat upload lampiran PDF",
-  "description": "Terjadi error 500 ketika ukuran file melebihi 5MB di halaman pengajuan.",
-  "reporterName": "Rizal Kadamong",
-  "category": "BUG",
+  "usernameOrEmail": "req.rizal",
+  "password": "password"
+}
+
+###
+# @name loginReqNadia
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.nadia",
+  "password": "password"
+}
+
+###
+# @name loginSpvIt
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "spv.itsupport",
+  "password": "password"
+}
+
+###
+# @name loginSpvNet
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "spv.network",
+  "password": "password"
+}
+
+###
+# @name loginAgentAndi
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "agent.andi",
+  "password": "password"
+}
+
+@rizalToken = {{loginReqRizal.response.body.$.accessToken}}
+@nadiaToken = {{loginReqNadia.response.body.$.accessToken}}
+@spvItToken = {{loginSpvIt.response.body.$.accessToken}}
+@spvNetToken = {{loginSpvNet.response.body.$.accessToken}}
+@andiToken = {{loginAgentAndi.response.body.$.accessToken}}
+@agentAndiId = {{loginAgentAndi.response.body.$.user.id}}
+
+### [CREATE] Buat Tiket Baru (Auto-route ke IT Support, status OPEN) -> 201 Created
+# @name createTicket
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Layar laptop berkedip saat membuka aplikasi berat",
+  "description": "Terjadi flicker pada monitor internal setiap kali menjalankan Docker dan IDE bersamaan.",
+  "ticketType": "INCIDENT",
   "priority": "HIGH"
 }
 
-### Update ticket
-PUT {{baseUrl}}/tickets/5
+@ticketId = {{createTicket.response.body.$.id}}
+
+### [READ ALL + FILTER] Daftar Tiket Ter-scope dengan Pagination -> 200 OK
+GET {{baseUrl}}/tickets?status=OPEN&priority=HIGH&page=0&size=10&sort=createdAt,desc
+Authorization: Bearer {{rizalToken}}
+
+### [READ SUMMARY] Ringkasan Jumlah Tiket per Status -> 200 OK
+GET {{baseUrl}}/tickets/summary
+Authorization: Bearer {{spvItToken}}
+
+### [READ BY ID] Detail Tiket oleh Pemilik -> 200 OK
+GET {{baseUrl}}/tickets/{{ticketId}}
+Authorization: Bearer {{rizalToken}}
+
+### [READ BY ID - OWNERSHIP] Detail Tiket oleh Requester Lain -> 403 Forbidden
+GET {{baseUrl}}/tickets/{{ticketId}}
+Authorization: Bearer {{nadiaToken}}
+
+### [LIFECYCLE - ISOLASI TIM] Supervisor Tim Lain Mencoba Assign -> 403 Forbidden
+POST {{baseUrl}}/tickets/{{ticketId}}/assign
+Authorization: Bearer {{spvNetToken}}
 Content-Type: application/json
 
 {
-  "ticketNumber": "TKT-2026-001",
-  "categoryId": 2,
-  "title": "Aplikasi crash saat upload lampiran PDF",
-  "description": "Batas ukuran file sudah diperbaiki menjadi 10MB dan ditangani dengan validasi.",
-  "reporterName": "Rizal Kadamong",
-  "category": "BUG",
-  "priority": "HIGH",
-  "status": "IN_PROGRESS"
+  "assigneeId": {{agentAndiId}},
+  "version": 0
 }
 
-### Delete ticket
-DELETE {{baseUrl}}/tickets/5
+### [LIFECYCLE - ASSIGN] Supervisor Tim Terkait Menugaskan Agent (v0 -> v1, status tetap OPEN) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/assign
+Authorization: Bearer {{spvItToken}}
+Content-Type: application/json
+
+{
+  "assigneeId": {{agentAndiId}},
+  "version": 0
+}
+
+### [LIFECYCLE - OPTIMISTIC LOCK] Assign Ulang dengan Version Usang (v0) -> 409 Conflict
+POST {{baseUrl}}/tickets/{{ticketId}}/assign
+Authorization: Bearer {{spvItToken}}
+Content-Type: application/json
+
+{
+  "assigneeId": {{agentAndiId}},
+  "version": 0
+}
+
+### [LIFECYCLE - INVALID TRANSITION] Resolve Sebelum Start Working -> 400 Bad Request
+POST {{baseUrl}}/tickets/{{ticketId}}/resolve
+Authorization: Bearer {{andiToken}}
+Content-Type: application/json
+
+{
+  "resolutionSummary": "Langsung resolve tanpa start",
+  "version": 1
+}
+
+### [LIFECYCLE - START] Agent Mulai Mengerjakan (OPEN -> IN_PROGRESS, v1 -> v2) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/start
+Authorization: Bearer {{andiToken}}
+Content-Type: application/json
+
+{
+  "version": 1
+}
+
+### [LIFECYCLE - HOLD] Agent Menahan Tiket (IN_PROGRESS -> PENDING, v2 -> v3) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/hold
+Authorization: Bearer {{andiToken}}
+Content-Type: application/json
+
+{
+  "pendingReason": "Menunggu konfirmasi waktu kunjungan fisik dari user",
+  "version": 2
+}
+
+### [LIFECYCLE - CONTINUE] Agent Melanjutkan Pengerjaan (PENDING -> IN_PROGRESS, v3 -> v4) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/continue
+Authorization: Bearer {{andiToken}}
+Content-Type: application/json
+
+{
+  "version": 3
+}
+
+### [LIFECYCLE - RESOLVE] Agent Menyelesaikan Tiket (IN_PROGRESS -> RESOLVED, v4 -> v5) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/resolve
+Authorization: Bearer {{andiToken}}
+Content-Type: application/json
+
+{
+  "resolutionSummary": "Driver GPU diperbarui dan kabel display internal dikencangkan.",
+  "version": 4
+}
+
+### [LIFECYCLE - REOPEN] Requester Membuka Kembali Tiket (RESOLVED -> IN_PROGRESS, v5 -> v6) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/reopen
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "reason": "Setelah restart kedua, layar masih berkedip saat memakai baterai",
+  "version": 5
+}
+
+### [LIFECYCLE - RESOLVE ULANG] Agent Menyelesaikan Ulang (IN_PROGRESS -> RESOLVED, v6 -> v7) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/resolve
+Authorization: Bearer {{andiToken}}
+Content-Type: application/json
+
+{
+  "resolutionSummary": "Panel LCD dan kabel fleksibel diganti baru serta lulus uji 2 jam.",
+  "version": 6
+}
+
+### [LIFECYCLE - CONFIRM] Requester Mengonfirmasi Penyelesaian (RESOLVED -> CLOSED, v7 -> v8) -> 200 OK
+POST {{baseUrl}}/tickets/{{ticketId}}/confirm
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "version": 7
+}
+
+### [READ HISTORIES] Audit Trail Perubahan Status & Assignment -> 200 OK
+GET {{baseUrl}}/tickets/{{ticketId}}/histories
+Authorization: Bearer {{rizalToken}}
+
+### [LIFECYCLE - CANCEL] Buat Tiket Lalu Batalkan saat Status OPEN -> 201 & 200 OK
+# @name ticketToCancel
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 2,
+  "title": "Permintaan instalasi software salah kategori",
+  "description": "Akan dibuat ulang pada kategori yang sesuai.",
+  "ticketType": "SERVICE_REQUEST",
+  "priority": "LOW"
+}
+
+@cancelTicketId = {{ticketToCancel.response.body.$.id}}
+
+###
+POST {{baseUrl}}/tickets/{{cancelTicketId}}/cancel
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "cancellationReason": "Salah memilih kategori layanan",
+  "version": 0
+}

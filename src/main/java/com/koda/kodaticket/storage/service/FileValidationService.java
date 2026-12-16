@@ -97,8 +97,12 @@ public class FileValidationService {
 
         // long pixel = (long) width * height;
 
-        if (width <= 0 || height <= 0)
+        if (width <= 0 || height <= 0) {
+          throw new AttachmentException(HttpStatus.BAD_REQUEST, "Invalid image dimensions");
+        }
+        if (width > 10_000 || height > 10_000) {
           throw new AttachmentException(HttpStatus.BAD_REQUEST, "Image dimensions exceed the allowed limit");
+        }
 
         var image = reader.read(0);
         image.flush();

@@ -16,6 +16,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.koda.kodaticket.category.repository.CategoryRepository;
 import com.koda.kodaticket.support.TestDataFactory;
 import com.koda.kodaticket.team.dto.SupportTeamDto;
 import com.koda.kodaticket.team.exception.SupportTeamRuleViolationException;
@@ -37,6 +38,8 @@ class SupportTeamServiceTest {
   private SupportTeamMemberRepository supportTeamMemberRepository;
   @Mock
   private UserRepository userRepository;
+  @Mock
+  private CategoryRepository categoryRepository;
   @Mock
   private TicketRepository ticketRepository;
 
@@ -65,6 +68,7 @@ class SupportTeamServiceTest {
   void deactivateTeam_ShouldMarkTeamAsInactive() {
     SupportTeam team = TestDataFactory.supportTeam(10L, "IT_SUPPORT", "IT Support", true);
     when(supportTeamRepository.findById(10L)).thenReturn(Optional.of(team));
+    when(supportTeamRepository.save(any(SupportTeam.class))).thenAnswer(inv -> inv.getArgument(0));
 
     supportTeamService.updateStatus(10L, new SupportTeamDto.StatusRequest(false));
 

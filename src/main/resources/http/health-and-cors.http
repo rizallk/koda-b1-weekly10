@@ -1,0 +1,18 @@
+@hostUrl = http://localhost:9098
+
+### [HEALTH] Status Kesehatan Aplikasi -> 200 OK
+GET {{hostUrl}}/actuator/health
+
+### [HEALTH] Status Kesiapan Direktori Penyimpanan Lampiran -> 200 OK
+GET {{hostUrl}}/actuator/health/fileStorage
+
+### [CORS - VALID] Preflight Request dari Origin Terdaftar (http://localhost:5173) -> 200 OK
+OPTIONS {{hostUrl}}/api/v1/tickets
+Origin: http://localhost:5173
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: Authorization, Content-Type, X-Correlation-ID
+
+### [CORS - INVALID] Preflight Request dari Origin Tidak Terdaftar -> 403 Forbidden
+OPTIONS {{hostUrl}}/api/v1/tickets
+Origin: https://untrusted-origin.example.com
+Access-Control-Request-Method: POST

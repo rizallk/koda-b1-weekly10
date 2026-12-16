@@ -20,6 +20,11 @@ public class AttachmentException extends RuntimeException {
     this.status = HttpStatus.INTERNAL_SERVER_ERROR;
   }
 
+  public AttachmentException(HttpStatus status, String message, Throwable cause) {
+    super(message, cause);
+    this.status = status;
+  }
+
   public HttpStatus getStatus() {
     return status;
   }

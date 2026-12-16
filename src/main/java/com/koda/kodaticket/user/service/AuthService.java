@@ -37,10 +37,10 @@ public class AuthService {
   private final JwtEncoder jwtEncoder;
   private final CurrentUserService currentUserService;
 
-  @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri:kodadesk-api}")
+  @Value("${kodaticket.jwt.issuer:kodaticket-api}")
   private String issuer;
 
-  @Value("${app.security.jwt.audience:kodadesk-client}")
+  @Value("${app.security.jwt.audience:kodaticket-client}")
   private String audience;
 
   @Value("${app.security.jwt.expiration-seconds:3600}")
@@ -97,18 +97,23 @@ public class AuthService {
         .map(r -> r.getCode().name())
         .toList();
 
+    String effectiveIssuer = (issuer != null && !issuer.isBlank()) ? issuer : "kodaticket-api";
+    String effectiveAudience = (audience != null && !audience.isBlank()) ? audience : "kodaticket-client";
+    long effectiveExpiration = expirationSeconds > 0 ? expirationSeconds : 3600L;
+
     JwtClaimsSet claims = JwtClaimsSet.builder()
-        .issuer(issuer)
-        .audience(List.of(audience))
-        .issuedAt(now)
-        .expiresAt(now.plusSeconds(expirationSeconds))
+        .issuer(effectiveIssuer)
+        .audience(List.of(effectiveAudience))
         .subject(user.getUsername())
+        .issuedAt(now)
+        .expiresAt(now.plusSeconds(effectiveExpiration))
         .claim("userId", user.getId())
         .claim("roles", roleCodes)
         .build();
 
     String token = jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
-    return new AuthDto.TokenResponse(token, "Bearer", expirationSeconds, toSummary(user));
+
+    return new AuthDto.TokenResponse(token, "Bearer", effectiveExpiration, toSummary(user));
   }
 
   @Transactional(readOnly = true)

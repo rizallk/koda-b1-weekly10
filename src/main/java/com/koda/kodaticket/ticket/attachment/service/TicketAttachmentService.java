@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.core.io.Resource;
@@ -19,6 +20,7 @@ import com.koda.kodaticket.storage.exception.AttachmentException;
 import com.koda.kodaticket.storage.exception.AttachmentNotFoundException;
 import com.koda.kodaticket.storage.model.AllowedFileType;
 import com.koda.kodaticket.storage.service.FileStorageService;
+import com.koda.kodaticket.storage.service.FileValidationService;
 import com.koda.kodaticket.ticket.attachment.dto.TicketAttachmentDto;
 import com.koda.kodaticket.ticket.attachment.model.AttachmentDownload;
 import com.koda.kodaticket.ticket.attachment.model.TicketAttachment;
@@ -41,6 +43,7 @@ public class TicketAttachmentService {
   private final TicketCommentRepository commentRepository;
   private final TicketService ticketService;
   private final CurrentUserService currentUserService;
+  private final FileValidationService fileValidationService;
   private final FileStorageService fileStorageService;
 
   @Transactional
@@ -62,9 +65,9 @@ public class TicketAttachmentService {
       }
     }
 
+    AllowedFileType allowedType = fileValidationService.validateRequest(file);
     String originalFilename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "attachment";
     String extension = extractExtension(originalFilename);
-    AllowedFileType allowedType = AllowedFileType.fromExtension(extension);
 
     UUID fileId = UUID.randomUUID();
     String storedFilename = fileId + "." + extension;
@@ -74,13 +77,11 @@ public class TicketAttachmentService {
       Path tempFile = Files.createTempFile("kodaticket-upload-", "." + extension);
       try {
         file.transferTo(tempFile);
-        // Panggil method validasi konten pada fileValidationService sesuai signature di
-        // FileValidationService.java
+        fileValidationService.validateContent(tempFile, allowedType);
         fileStorageService.store(fileId, tempFile);
       } finally {
         Files.deleteIfExists(tempFile);
       }
-
       TicketAttachment attachment = TicketAttachment.builder()
           .ticket(ticket)
           .comment(comment)
@@ -94,7 +95,15 @@ public class TicketAttachmentService {
           .checksum(checksum)
           .build();
 
-      return TicketAttachmentDto.Response.from(attachmentRepository.save(attachment));
+      try {
+        return TicketAttachmentDto.Response.from(attachmentRepository.save(attachment));
+      } catch (RuntimeException ex) {
+        try {
+          fileStorageService.delete(fileId);
+        } catch (IOException ignored) {
+        }
+        throw ex;
+      }
     } catch (IOException ex) {
       throw new AttachmentException("Gagal menyimpan file lampiran", ex);
     }
@@ -154,7 +163,7 @@ public class TicketAttachmentService {
     if (dotIndex < 0 || dotIndex == filename.length() - 1) {
       throw new AttachmentException(HttpStatus.BAD_REQUEST, "Ekstensi file tidak valid");
     }
-    return filename.substring(dotIndex + 1).toLowerCase();
+    return filename.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
   }
 
   private String computeSha256(MultipartFile file) {

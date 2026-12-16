@@ -1,0 +1,65 @@
+@baseUrl = http://localhost:9098/api/v1
+
+### [CREATE] Register User Baru (Otomatis mendapat role REQUESTER) -> 201 Created
+# @name registerUser
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "req.restclient",
+  "employeeNumber": "EMP-8801",
+  "fullName": "Penguji REST Client",
+  "email": "restclient@kodaticket.local",
+  "phone": "081299990001",
+  "password": "PasswordKuat123!"
+}
+
+### [CREATE - NEGATIVE] Register Duplikat Username/Email -> 409 Conflict
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "req.restclient",
+  "employeeNumber": "EMP-8802",
+  "fullName": "Duplikat User",
+  "email": "restclient@kodaticket.local",
+  "phone": "081299990002",
+  "password": "PasswordKuat123!"
+}
+
+### [AUTH] Login dengan Username -> 200 OK
+# @name loginUser
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.restclient",
+  "password": "PasswordKuat123!"
+}
+
+### [AUTH] Login dengan Email -> 200 OK
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "restclient@kodaticket.local",
+  "password": "PasswordKuat123!"
+}
+
+### [AUTH - NEGATIVE] Login Password Salah -> 401 Unauthorized
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.restclient",
+  "password": "PasswordSalah123!"
+}
+
+@userToken = {{loginUser.response.body.$.accessToken}}
+
+### [READ] Get Current User Profile (/auth/me) -> 200 OK
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{userToken}}
+
+### [READ - NEGATIVE] Get Current User Tanpa Token -> 401 Unauthorized
+GET {{baseUrl}}/auth/me

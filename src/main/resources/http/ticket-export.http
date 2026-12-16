@@ -1,0 +1,47 @@
+@baseUrl = http://localhost:9098/api/v1
+
+### Setup: Login Admin, Supervisor & Requester
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "admin.kodaticket",
+  "password": "password"
+}
+
+###
+# @name loginSpvIt
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "spv.itsupport",
+  "password": "password"
+}
+
+###
+# @name loginReqNadia
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.nadia",
+  "password": "password"
+}
+
+@adminToken = {{loginAdmin.response.body.$.accessToken}}
+@spvItToken = {{loginSpvIt.response.body.$.accessToken}}
+@nadiaToken = {{loginReqNadia.response.body.$.accessToken}}
+
+### [EXPORT - ADMIN] Export Semua Tiket ke CSV -> 200 OK (text/csv)
+GET {{baseUrl}}/tickets/export/csv
+Authorization: Bearer {{adminToken}}
+
+### [EXPORT - SUPERVISOR] Export Tiket Tim dengan Filter Status -> 200 OK (text/csv)
+GET {{baseUrl}}/tickets/export/csv?status=OPEN&priority=HIGH
+Authorization: Bearer {{spvItToken}}
+
+### [EXPORT - SCOPED ISOLATION] Export sebagai Requester Tanpa Tiket (Tidak Membocorkan Tiket User Lain) -> 200 OK
+GET {{baseUrl}}/tickets/export/csv
+Authorization: Bearer {{nadiaToken}}

@@ -2,6 +2,7 @@ package com.koda.kodaticket.ticket.attachment;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -16,22 +17,24 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 
 import com.koda.kodaticket.category.model.Category;
 import com.koda.kodaticket.storage.exception.AttachmentException;
+import com.koda.kodaticket.storage.model.AllowedFileType;
 import com.koda.kodaticket.storage.service.FileStorageService;
 import com.koda.kodaticket.storage.service.FileValidationService;
 import com.koda.kodaticket.support.TestDataFactory;
 import com.koda.kodaticket.team.model.SupportTeam;
-import com.koda.kodaticket.team.repository.SupportTeamMemberRepository;
 import com.koda.kodaticket.ticket.attachment.model.TicketAttachment;
 import com.koda.kodaticket.ticket.attachment.repository.AttachmentRepository;
 import com.koda.kodaticket.ticket.attachment.service.TicketAttachmentService;
 import com.koda.kodaticket.ticket.comment.model.TicketComment;
+import com.koda.kodaticket.ticket.comment.repository.TicketCommentRepository;
 import com.koda.kodaticket.ticket.model.Ticket;
-import com.koda.kodaticket.ticket.repository.TicketRepository;
+import com.koda.kodaticket.ticket.service.TicketService;
 import com.koda.kodaticket.user.model.Role;
 import com.koda.kodaticket.user.model.User;
 import com.koda.kodaticket.user.service.CurrentUserService;
@@ -42,15 +45,15 @@ class TicketAttachmentSecurityTest {
   @Mock
   private AttachmentRepository attachmentRepository;
   @Mock
-  private TicketRepository ticketRepository;
+  private TicketCommentRepository commentRepository;
   @Mock
-  private SupportTeamMemberRepository supportTeamMemberRepository;
+  private TicketService ticketService;
+  @Mock
+  private CurrentUserService currentUserService;
   @Mock
   private FileValidationService fileValidationService;
   @Mock
   private FileStorageService fileStorageService;
-  @Mock
-  private CurrentUserService currentUserService;
 
   @InjectMocks
   private TicketAttachmentService ticketAttachmentService;
@@ -76,24 +79,41 @@ class TicketAttachmentSecurityTest {
   }
 
   @Test
-  @DisplayName("Upload Attachment: menolak file jika FileValidationService mendeteksi konten berbahaya")
-  void upload_WhenFileValidationFails_ShouldThrowAttachmentException() {
-    MockMultipartFile spoofedPdf = new MockMultipartFile(
-        "file", "payload.pdf", "application/pdf", new byte[] { 0x4D, 0x5A });
+  @DisplayName("Upload Attachment: menolak file jika FileValidationService mendeteksi ekstensi/tipe tidak diizinkan")
+  void upload_WhenFileValidationFails_ShouldThrowAttachmentException() throws Exception {
+    MockMultipartFile spoofedExe = new MockMultipartFile(
+        "file", "payload.exe", "application/octet-stream", new byte[] { 0x4D, 0x5A });
 
     when(currentUserService.getCurrentUser()).thenReturn(ownerRequester);
-    when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    doThrow(new AttachmentException("Tipe konten file tidak diizinkan"))
-        .when(fileValidationService).validate(spoofedPdf);
+    when(ticketService.getTicketWithAccessCheck(50L, ownerRequester)).thenReturn(ticket);
+    doThrow(new AttachmentException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "File extension is not allowed"))
+        .when(fileValidationService).validateRequest(spoofedExe);
 
-    assertThatThrownBy(() -> ticketAttachmentService.upload(50L, spoofedPdf, null))
+    assertThatThrownBy(() -> ticketAttachmentService.upload(50L, null, spoofedExe))
+        .isInstanceOf(AttachmentException.class);
+    verify(fileStorageService, never()).store(any(), any());
+  }
+
+  @Test
+  @DisplayName("Upload Attachment: menolak file jika magic bytes / isi file tidak sesuai ekstensi")
+  void upload_WhenFileContentValidationFails_ShouldThrowAttachmentException() throws Exception {
+    MockMultipartFile spoofedPng = new MockMultipartFile(
+        "file", "payload.png", "image/png", new byte[] { 0x4D, 0x5A, 0x00, 0x01 });
+
+    when(currentUserService.getCurrentUser()).thenReturn(ownerRequester);
+    when(ticketService.getTicketWithAccessCheck(50L, ownerRequester)).thenReturn(ticket);
+    when(fileValidationService.validateRequest(spoofedPng)).thenReturn(AllowedFileType.PNG);
+    doThrow(new AttachmentException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Detected file type does not match"))
+        .when(fileValidationService).validateContent(any(), eq(AllowedFileType.PNG));
+
+    assertThatThrownBy(() -> ticketAttachmentService.upload(50L, null, spoofedPng))
         .isInstanceOf(AttachmentException.class);
     verify(fileStorageService, never()).store(any(), any());
   }
 
   @Test
   @DisplayName("Download Attachment: requester lain tidak boleh mengunduh lampiran milik requester lain")
-  void download_ByAnotherRequester_ShouldThrowAccessDenied() {
+  void download_ByAnotherRequester_ShouldThrowAccessDenied() throws Exception {
     TicketAttachment attachment = new TicketAttachment();
     attachment.setId(7L);
     attachment.setTicket(ticket);
@@ -101,31 +121,32 @@ class TicketAttachmentSecurityTest {
     attachment.setStoredFilename("uuid-screenshot-error.png");
 
     when(currentUserService.getCurrentUser()).thenReturn(otherRequester);
-    when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    when(attachmentRepository.findById(7L)).thenReturn(Optional.of(attachment));
+    when(attachmentRepository.findWithAccessContextById(7L)).thenReturn(Optional.of(attachment));
+    when(currentUserService.canViewTicket(otherRequester, ticket)).thenReturn(false);
 
     assertThatThrownBy(() -> ticketAttachmentService.download(50L, 7L))
         .isInstanceOf(AccessDeniedException.class);
-    verify(fileStorageService, never()).loadAsResource(any());
+    verify(fileStorageService, never()).load(any());
   }
 
   @Test
   @DisplayName("Download Attachment: pemilik ticket tidak boleh mengunduh lampiran yang melekat pada internal note")
-  void download_InternalCommentAttachmentByRequester_ShouldThrowAccessDenied() {
+  void download_InternalCommentAttachmentByRequester_ShouldThrowAccessDenied() throws Exception {
     TicketComment internalNote = TestDataFactory.comment(12L, ticket, teamAgent, "Log server internal", true);
     TicketAttachment internalAttachment = new TicketAttachment();
     internalAttachment.setId(8L);
     internalAttachment.setTicket(ticket);
     internalAttachment.setComment(internalNote);
-    internalAttachment.setOriginalFilename("heap-dump.txt");
-    internalAttachment.setStoredFilename("uuid-heap-dump.txt");
+    internalAttachment.setOriginalFilename("heap-dump.png");
+    internalAttachment.setStoredFilename("uuid-heap-dump.png");
 
     when(currentUserService.getCurrentUser()).thenReturn(ownerRequester);
-    when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    when(attachmentRepository.findById(8L)).thenReturn(Optional.of(internalAttachment));
+    when(attachmentRepository.findWithAccessContextById(8L)).thenReturn(Optional.of(internalAttachment));
+    when(currentUserService.canViewTicket(ownerRequester, ticket)).thenReturn(true);
+    when(currentUserService.canViewInternalNotes(ownerRequester, ticket)).thenReturn(false);
 
     assertThatThrownBy(() -> ticketAttachmentService.download(50L, 8L))
         .isInstanceOf(AccessDeniedException.class);
-    verify(fileStorageService, never()).loadAsResource(any());
+    verify(fileStorageService, never()).load(any());
   }
 }

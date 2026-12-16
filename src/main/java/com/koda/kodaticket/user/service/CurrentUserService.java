@@ -2,6 +2,8 @@ package com.koda.kodaticket.user.service;
 
 import java.util.List;
 
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,7 +31,7 @@ public class CurrentUserService {
 
   public User getCurrentUser() {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (auth == null || !auth.isAuthenticated()) {
+    if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken) {
       throw new AuthenticationCredentialsNotFoundException("Autentikasi diperlukan");
     }
 
@@ -47,7 +49,7 @@ public class CurrentUserService {
         .orElseThrow(() -> new AuthenticationCredentialsNotFoundException("Pengguna terautentikasi tidak ditemukan"));
 
     if (!Boolean.TRUE.equals(user.getIsActive())) {
-      throw new org.springframework.security.access.AccessDeniedException("Akun pengguna sedang dinonaktifkan");
+      throw new AccessDeniedException("Akun pengguna sedang dinonaktifkan");
     }
     return user;
   }

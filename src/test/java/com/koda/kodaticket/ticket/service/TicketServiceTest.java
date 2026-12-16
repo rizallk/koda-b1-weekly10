@@ -24,7 +24,6 @@ import com.koda.kodaticket.category.repository.CategoryRepository;
 import com.koda.kodaticket.team.model.SupportTeam;
 import com.koda.kodaticket.team.repository.SupportTeamMemberRepository;
 import com.koda.kodaticket.ticket.dto.TicketDto;
-import com.koda.kodaticket.ticket.exception.InvalidTicketRequestException;
 import com.koda.kodaticket.ticket.exception.TicketRuleViolationException;
 import com.koda.kodaticket.ticket.history.service.TicketHistoryService;
 import com.koda.kodaticket.ticket.model.Ticket;
@@ -44,9 +43,9 @@ class TicketServiceTest {
   @Mock
   private UserRepository userRepository;
   @Mock
-  private SupportTeamMemberRepository supportTeamMemberRepository;
+  private SupportTeamMemberRepository memberRepository;
   @Mock
-  private TicketHistoryService ticketHistoryService;
+  private TicketHistoryService historyService;
   @Mock
   private CurrentUserService currentUserService;
 
@@ -112,7 +111,7 @@ class TicketServiceTest {
   @DisplayName("Create Ticket: otomatis menentukan Support Team dari Category, status OPEN, assignee null, dan nomor unik")
   void createTicket_ShouldAutoRouteToCategorySupportTeamWithOpenStatus() {
     when(currentUserService.getCurrentUser()).thenReturn(requester);
-    when(categoryRepository.findById(100L)).thenReturn(Optional.of(hardwareCategory));
+    when(categoryRepository.findWithSupportTeamById(100L)).thenReturn(Optional.of(hardwareCategory));
     when(ticketRepository.save(any(Ticket.class))).thenAnswer(inv -> {
       Ticket saved = inv.getArgument(0);
       saved.setId(50L);
@@ -140,7 +139,7 @@ class TicketServiceTest {
   void createTicket_WhenCategoryOrTeamInactive_ShouldThrowRuleViolation() {
     hardwareCategory.setIsActive(false);
     when(currentUserService.getCurrentUser()).thenReturn(requester);
-    when(categoryRepository.findById(100L)).thenReturn(Optional.of(hardwareCategory));
+    when(categoryRepository.findWithSupportTeamById(100L)).thenReturn(Optional.of(hardwareCategory));
 
     var request = new TicketDto.CreateRequest(
         100L,
@@ -161,10 +160,11 @@ class TicketServiceTest {
     Ticket ticket = buildTicket(Ticket.TicketStatus.OPEN, null);
 
     when(currentUserService.getCurrentUser()).thenReturn(supervisor);
-    when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 2L)).thenReturn(true);
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+    when(currentUserService.isTeamSupervisor(supervisor, 10L)).thenReturn(true);
     when(userRepository.findById(3L)).thenReturn(Optional.of(agent));
-    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 3L)).thenReturn(true);
+    when(memberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 3L)).thenReturn(true);
+    when(ticketRepository.saveAndFlush(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
 
     ticketService.assign(50L, new TicketDto.AssignRequest(3L, 0L));
 
@@ -178,8 +178,8 @@ class TicketServiceTest {
     Ticket ticket = buildTicket(Ticket.TicketStatus.OPEN, null);
 
     when(currentUserService.getCurrentUser()).thenReturn(supervisor);
-    when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
-    when(supportTeamMemberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 2L)).thenReturn(false);
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+    when(currentUserService.isTeamSupervisor(supervisor, 10L)).thenReturn(false);
 
     assertThatThrownBy(() -> ticketService.assign(50L, new TicketDto.AssignRequest(3L, 0L)))
         .isInstanceOf(AccessDeniedException.class);
@@ -191,12 +191,14 @@ class TicketServiceTest {
     Ticket ticket = buildTicket(Ticket.TicketStatus.OPEN, agent);
 
     when(currentUserService.getCurrentUser()).thenReturn(agent);
-    when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+    when(ticketRepository.saveAndFlush(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+
     ticketService.startWorking(50L, new TicketDto.VersionedActionRequest(0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.IN_PROGRESS);
 
     assertThatThrownBy(() -> ticketService.hold(50L, new TicketDto.HoldRequest("   ", 0L)))
-        .isInstanceOf(InvalidTicketRequestException.class);
+        .isInstanceOf(TicketRuleViolationException.class);
 
     ticketService.hold(50L, new TicketDto.HoldRequest("Menunggu sparepart RAM dari vendor", 0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.PENDING);
@@ -205,7 +207,7 @@ class TicketServiceTest {
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.IN_PROGRESS);
 
     assertThatThrownBy(() -> ticketService.resolve(50L, new TicketDto.ResolveRequest("", 0L)))
-        .isInstanceOf(InvalidTicketRequestException.class);
+        .isInstanceOf(TicketRuleViolationException.class);
 
     ticketService.resolve(50L, new TicketDto.ResolveRequest("Modul RAM diganti dan lulus stress test", 0L));
     assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.RESOLVED);
@@ -222,10 +224,93 @@ class TicketServiceTest {
   void confirmResolution_WhenNotResolved_ShouldThrowRuleViolation() {
     Ticket ticket = buildTicket(Ticket.TicketStatus.IN_PROGRESS, agent);
     when(currentUserService.getCurrentUser()).thenReturn(requester);
-    when(ticketRepository.findById(50L)).thenReturn(Optional.of(ticket));
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
 
     assertThatThrownBy(() -> ticketService.confirmResolution(50L, new TicketDto.VersionedActionRequest(0L)))
         .isInstanceOf(TicketRuleViolationException.class);
+  }
+
+  @Test
+  @DisplayName("Assign Ticket: menolak penugasan ke agent yang statusnya non-aktif")
+  void assignTicket_WhenTargetAgentInactive_ShouldThrowRuleViolation() {
+    Ticket ticket = buildTicket(Ticket.TicketStatus.OPEN, null);
+    agent.setIsActive(false);
+
+    when(currentUserService.getCurrentUser()).thenReturn(supervisor);
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+    when(currentUserService.isTeamSupervisor(supervisor, 10L)).thenReturn(true);
+    when(userRepository.findById(3L)).thenReturn(Optional.of(agent));
+
+    assertThatThrownBy(() -> ticketService.assign(50L, new TicketDto.AssignRequest(3L, 0L)))
+        .isInstanceOf(TicketRuleViolationException.class);
+    verify(ticketRepository, never()).saveAndFlush(any());
+  }
+
+  @Test
+  @DisplayName("Reassign Ticket: supervisor mengganti assignee ke agent aktif lain dalam tim dan status tetap OPEN")
+  void reassignTicket_BySupervisorToAnotherTeamAgent_ShouldUpdateAssigneeAndKeepOpen() {
+    User secondAgent = new User();
+    secondAgent.setId(4L);
+    secondAgent.setUsername("citra.agent");
+    secondAgent.setFullName("Citra Agent");
+    secondAgent.setIsActive(true);
+    secondAgent.setRoles(agent.getRoles());
+
+    Ticket ticket = buildTicket(Ticket.TicketStatus.OPEN, agent);
+
+    when(currentUserService.getCurrentUser()).thenReturn(supervisor);
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+    when(currentUserService.isTeamSupervisor(supervisor, 10L)).thenReturn(true);
+    when(userRepository.findById(4L)).thenReturn(Optional.of(secondAgent));
+    when(memberRepository.existsBySupportTeamIdAndUserIdAndIsActiveTrue(10L, 4L)).thenReturn(true);
+    when(ticketRepository.saveAndFlush(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    ticketService.assign(50L, new TicketDto.AssignRequest(4L, 0L));
+
+    assertThat(ticket.getAssignee()).isEqualTo(secondAgent);
+    assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.OPEN);
+  }
+
+  @Test
+  @DisplayName("Reopen Ticket: requester membuka kembali ticket RESOLVED menjadi IN_PROGRESS")
+  void reopenTicket_ByRequesterWhenResolved_ShouldTransitionToInProgress() {
+    Ticket ticket = buildTicket(Ticket.TicketStatus.RESOLVED, agent);
+
+    when(currentUserService.getCurrentUser()).thenReturn(requester);
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+    when(ticketRepository.saveAndFlush(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    ticketService.reopen(50L, new TicketDto.ReopenRequest("Masalah kembali muncul setelah diuji ulang", 0L));
+
+    assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.IN_PROGRESS);
+  }
+
+  @Test
+  @DisplayName("Cancel Ticket: requester dapat membatalkan ticket berstatus OPEN menjadi CANCELLED")
+  void cancelTicket_ByRequesterWhenOpen_ShouldTransitionToCancelled() {
+    Ticket ticket = buildTicket(Ticket.TicketStatus.OPEN, null);
+
+    when(currentUserService.getCurrentUser()).thenReturn(requester);
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+    when(ticketRepository.saveAndFlush(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    ticketService.cancel(50L, new TicketDto.CancelRequest("Tiket salah input dan belum diproses", 0L));
+
+    assertThat(ticket.getStatus()).isEqualTo(Ticket.TicketStatus.CANCELLED);
+  }
+
+  @Test
+  @DisplayName("Cancel Ticket: menolak pembatalan oleh requester jika status sudah IN_PROGRESS")
+  void cancelTicket_ByRequesterWhenInProgress_ShouldBeRejected() {
+    Ticket ticket = buildTicket(Ticket.TicketStatus.IN_PROGRESS, agent);
+
+    when(currentUserService.getCurrentUser()).thenReturn(requester);
+    when(ticketRepository.findWithDetailsById(50L)).thenReturn(Optional.of(ticket));
+
+    assertThatThrownBy(() -> ticketService.cancel(
+        50L, new TicketDto.CancelRequest("Ingin membatalkan tiket yang sedang dikerjakan", 0L)))
+        .isInstanceOf(RuntimeException.class);
+    verify(ticketRepository, never()).saveAndFlush(any());
   }
 
   private Ticket buildTicket(Ticket.TicketStatus status, User assignedAgent) {

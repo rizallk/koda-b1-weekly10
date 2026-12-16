@@ -12,6 +12,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.koda.kodaticket.category.model.Category;
@@ -58,12 +59,14 @@ class TicketRepositoryDataJpaTest {
     requester = userRepository.save(requester);
 
     SupportTeam team = new SupportTeam();
+    team.setCode("NETWORK_TEAM_JPA");
     team.setName("Network Team");
     team.setDescription("Infrastruktur Jaringan");
     team.setIsActive(true);
     team = supportTeamRepository.save(team);
 
     Category category = new Category();
+    category.setCode("VPN_NETWORK_JPA");
     category.setName("VPN & Network");
     category.setSupportTeam(team);
     category.setIsActive(true);
@@ -90,8 +93,7 @@ class TicketRepositoryDataJpaTest {
   void findAllWithRelations_ShouldNotTriggerNPlusOneQueries() {
     statistics.clear();
 
-    var page = ticketRepository.findAll(PageRequest.of(0, 10));
-    // Akses properti relasi untuk memastikan tidak memicu lazy query per baris
+    var page = ticketRepository.findAll((Specification<Ticket>) null, PageRequest.of(0, 10));
     page.getContent().forEach(t -> {
       assertThat(t.getCategory().getName()).isEqualTo("VPN & Network");
       assertThat(t.getSupportTeam().getName()).isEqualTo("Network Team");
@@ -99,7 +101,6 @@ class TicketRepositoryDataJpaTest {
     });
 
     long executedQueries = statistics.getPrepareStatementCount();
-    // Maksimal 2 query (1 select join + 1 count query), bukan 1 + 3N query
     assertThat(executedQueries).isLessThanOrEqualTo(2L);
   }
 }

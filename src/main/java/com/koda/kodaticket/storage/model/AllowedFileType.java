@@ -13,6 +13,7 @@ public enum AllowedFileType {
   PNG(Set.of("png"), "image/png"),
   DOCX(Set.of("docx"),
       "application/vnd.openxmlformats-officedocument" + ".wordprocessingml.document");
+  // PDF(Set.of("pdf"), "application/pdf");
 
   private final Set<String> extensions;
   private final String contentType;

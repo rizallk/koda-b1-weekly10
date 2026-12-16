@@ -1,0 +1,91 @@
+@baseUrl = http://localhost:9098/api/v1
+
+### Setup: Login Pemilik Tiket & Requester Lain
+# @name loginRizal
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.rizal",
+  "password": "password"
+}
+
+###
+# @name loginNadia
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.nadia",
+  "password": "password"
+}
+
+@rizalToken = {{loginRizal.response.body.$.accessToken}}
+@nadiaToken = {{loginNadia.response.body.$.accessToken}}
+
+### Setup: Buat Tiket Target
+# @name targetTicket
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Error Blue Screen saat membuka VPN",
+  "description": "Terlampir foto kode stop error pada layar.",
+  "ticketType": "INCIDENT",
+  "priority": "HIGH"
+}
+
+@ticketId = {{targetTicket.response.body.$.id}}
+
+### [UPLOAD - SECURITY] Tolak Ekstensi Terlarang (.exe) -> 415 Unsupported Media Type
+POST {{baseUrl}}/tickets/{{ticketId}}/attachments
+Authorization: Bearer {{rizalToken}}
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="file"; filename="payload.exe"
+Content-Type: application/octet-stream
+
+MZ fake executable bytes
+--WebAppBoundary--
+
+### [UPLOAD - SECURITY] Tolak Spoofing Magic Bytes (.png berisi plain text) -> 415 Unsupported Media Type
+POST {{baseUrl}}/tickets/{{ticketId}}/attachments
+Authorization: Bearer {{rizalToken}}
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="file"; filename="palsu.png"
+Content-Type: image/png
+
+Ini bukan file PNG asli
+--WebAppBoundary--
+
+### [UPLOAD - VALID] Upload File PNG Asli -> 201 Created
+# @name uploadPng
+POST {{baseUrl}}/tickets/{{ticketId}}/attachments
+Authorization: Bearer {{rizalToken}}
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="file"; filename="sample.png"
+Content-Type: image/png
+
+< ./sample.png
+--WebAppBoundary--
+
+@attachmentId = {{uploadPng.response.body.$.id}}
+
+### [READ ALL] Daftar Lampiran pada Tiket -> 200 OK
+GET {{baseUrl}}/tickets/{{ticketId}}/attachments
+Authorization: Bearer {{rizalToken}}
+
+### [DOWNLOAD - OWNERSHIP] Requester Lain Mencoba Mengunduh Lampiran -> 403 Forbidden
+GET {{baseUrl}}/tickets/{{ticketId}}/attachments/{{attachmentId}}/download
+Authorization: Bearer {{nadiaToken}}
+
+### [DOWNLOAD - VALID] Pemilik Tiket Mengunduh Lampiran -> 200 OK
+GET {{baseUrl}}/tickets/{{ticketId}}/attachments/{{attachmentId}}/download
+Authorization: Bearer {{rizalToken}}

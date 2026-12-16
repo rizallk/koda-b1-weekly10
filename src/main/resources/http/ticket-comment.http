@@ -1,0 +1,78 @@
+@baseUrl = http://localhost:9098/api/v1
+
+### Setup: Login Requester & Agent
+# @name loginRizal
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.rizal",
+  "password": "password"
+}
+
+###
+# @name loginAndi
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "agent.andi",
+  "password": "password"
+}
+
+@rizalToken = {{loginRizal.response.body.$.accessToken}}
+@andiToken = {{loginAndi.response.body.$.accessToken}}
+
+### Setup: Buat Tiket Target
+# @name targetTicket
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Printer lantai 2 paper jam berulang",
+  "description": "Setiap mencetak lebih dari 5 halaman selalu macet.",
+  "ticketType": "INCIDENT",
+  "priority": "MEDIUM"
+}
+
+@ticketId = {{targetTicket.response.body.$.id}}
+
+### [CREATE PUBLIC] Requester Menambahkan Komentar Publik -> 201 Created
+POST {{baseUrl}}/tickets/{{ticketId}}/comments
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "content": "Posisi printer berada di dekat ruang rapat B.",
+  "isInternal": false
+}
+
+### [CREATE INTERNAL - RBAC] Requester Mencoba Membuat Internal Note -> 403 Forbidden
+POST {{baseUrl}}/tickets/{{ticketId}}/comments
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "content": "Catatan internal tidak sah dari requester",
+  "isInternal": true
+}
+
+### [CREATE INTERNAL] Agent Tim Terkait Membuat Internal Note -> 201 Created
+POST {{baseUrl}}/tickets/{{ticketId}}/comments
+Authorization: Bearer {{andiToken}}
+Content-Type: application/json
+
+{
+  "content": "Internal Note: Roller penarik kertas sudah aus, perlu penggantian part.",
+  "isInternal": true
+}
+
+### [READ - REQUESTER] Hanya Menampilkan Public Reply (Internal Note Disembunyikan) -> 200 OK
+GET {{baseUrl}}/tickets/{{ticketId}}/comments
+Authorization: Bearer {{rizalToken}}
+
+### [READ - AGENT] Menampilkan Seluruh Komentar (Public + Internal Note) -> 200 OK
+GET {{baseUrl}}/tickets/{{ticketId}}/comments
+Authorization: Bearer {{andiToken}}

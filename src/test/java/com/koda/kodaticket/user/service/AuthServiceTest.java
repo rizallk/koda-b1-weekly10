@@ -46,6 +46,8 @@ class AuthServiceTest {
   private AuthenticationManager authenticationManager;
   @Mock
   private JwtEncoder jwtEncoder;
+  @Mock
+  private CurrentUserService currentUserService;
 
   @InjectMocks
   private AuthService authService;
@@ -53,10 +55,11 @@ class AuthServiceTest {
   @Test
   @DisplayName("Register: hanya memberikan role REQUESTER dan menyimpan password yang sudah di-hash")
   void register_ShouldHashPasswordAndAssignOnlyRequesterRole() {
-    Role requesterRole = TestDataFactory.role(1L, "REQUESTER");
+    Role requesterRole = TestDataFactory.role(1L, Role.RoleCode.REQUESTER);
     when(userRepository.existsByUsername("rizal.dev")).thenReturn(false);
     when(userRepository.existsByEmail("rizal@koda.local")).thenReturn(false);
-    when(roleRepository.findByName("REQUESTER")).thenReturn(Optional.of(requesterRole));
+    when(userRepository.existsByEmployeeNumber("EMP-9001")).thenReturn(false);
+    when(roleRepository.findByCode(Role.RoleCode.REQUESTER)).thenReturn(Optional.of(requesterRole));
     when(passwordEncoder.encode("SecretPass123!")).thenReturn("$2a$10$encodedHash");
     when(userRepository.save(any(User.class))).thenAnswer(inv -> {
       User u = inv.getArgument(0);
@@ -65,7 +68,7 @@ class AuthServiceTest {
     });
 
     var request = new AuthDto.RegisterRequest(
-        "rizal.dev", "rizal@koda.local", "SecretPass123!", "Mohalim Rizal");
+        "rizal.dev", "EMP-9001", "Mohalim Rizal", "rizal@koda.local", "081234567890", "SecretPass123!");
     authService.register(request);
 
     ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
@@ -73,10 +76,10 @@ class AuthServiceTest {
 
     User saved = userCaptor.getValue();
     assertThat(saved.getPasswordHash()).isEqualTo("$2a$10$encodedHash");
-    assertThat(saved.isActive()).isTrue();
+    assertThat(saved.getIsActive()).isTrue();
     assertThat(saved.getRoles())
-        .extracting(Role::getName)
-        .containsExactly("REQUESTER");
+        .extracting(Role::getCode)
+        .containsExactly(Role.RoleCode.REQUESTER);
   }
 
   @Test
@@ -85,7 +88,7 @@ class AuthServiceTest {
     when(userRepository.existsByUsername("rizal.dev")).thenReturn(true);
 
     var request = new AuthDto.RegisterRequest(
-        "rizal.dev", "rizal@koda.local", "SecretPass123!", "Mohalim Rizal");
+        "rizal.dev", "EMP-9001", "Mohalim Rizal", "rizal@koda.local", "081234567890", "SecretPass123!");
 
     assertThatThrownBy(() -> authService.register(request))
         .isInstanceOf(UserRuleViolationException.class);
@@ -95,12 +98,12 @@ class AuthServiceTest {
   @Test
   @DisplayName("Login: menerbitkan JWT token ketika kredensial valid dan user aktif")
   void login_WithValidCredentials_ShouldReturnSignedJwt() {
-    Role requesterRole = TestDataFactory.role(1L, "REQUESTER");
+    Role requesterRole = TestDataFactory.role(1L, Role.RoleCode.REQUESTER);
     User activeUser = TestDataFactory.user(10L, "rizal.dev", "rizal@koda.local", true, requesterRole);
 
     Authentication auth = new UsernamePasswordAuthenticationToken("rizal.dev", "SecretPass123!");
-    when(authenticationManager.authenticate(any())).thenReturn(auth);
     when(userRepository.findByUsername("rizal.dev")).thenReturn(Optional.of(activeUser));
+    when(authenticationManager.authenticate(any())).thenReturn(auth);
 
     Jwt mockJwt = new Jwt(
         "jwt.token.value",
@@ -118,6 +121,10 @@ class AuthServiceTest {
   @Test
   @DisplayName("Login: meneruskan BadCredentialsException saat password salah")
   void login_WithInvalidPassword_ShouldThrowBadCredentials() {
+    Role requesterRole = TestDataFactory.role(1L, Role.RoleCode.REQUESTER);
+    User activeUser = TestDataFactory.user(10L, "rizal.dev", "rizal@koda.local", true, requesterRole);
+
+    when(userRepository.findByUsername("rizal.dev")).thenReturn(Optional.of(activeUser));
     when(authenticationManager.authenticate(any()))
         .thenThrow(new BadCredentialsException("Bad credentials"));
 

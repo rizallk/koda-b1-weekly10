@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.nio.charset.StandardCharsets;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,6 +48,18 @@ import tools.jackson.databind.ObjectMapper;
 @Transactional
 class Weekly9RegressionAndAcceptanceTest {
 
+    private static final byte[] MINIMAL_VALID_PNG = new byte[] {
+            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, (byte) 0xC4, (byte) 0x89,
+            0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54,
+            0x78, (byte) 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01,
+            0x0D, 0x0A, 0x2D, (byte) 0xB4,
+            0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+            (byte) 0xAE, 0x42, 0x60, (byte) 0x82
+    };
+
     @Autowired
     private MockMvc mockMvc;
     @Autowired
@@ -83,9 +93,9 @@ class Weekly9RegressionAndAcceptanceTest {
         supportTeamRepository.deleteAll();
         userRepository.deleteAll();
 
-        Role reqRole = roleRepository.findByName("REQUESTER").orElseThrow();
-        Role supRole = roleRepository.findByName("SUPERVISOR").orElseThrow();
-        Role agentRole = roleRepository.findByName("AGENT").orElseThrow();
+        Role reqRole = roleRepository.findByCode(Role.RoleCode.REQUESTER).orElseThrow();
+        Role supRole = roleRepository.findByCode(Role.RoleCode.SUPERVISOR).orElseThrow();
+        Role agentRole = roleRepository.findByCode(Role.RoleCode.AGENT).orElseThrow();
 
         saveUserWithPassword("req.satu", "req1@koda.local", reqRole);
         saveUserWithPassword("req.dua", "req2@koda.local", reqRole);
@@ -93,8 +103,10 @@ class Weekly9RegressionAndAcceptanceTest {
         User hrSupervisor = saveUserWithPassword("sup.hr", "sup.hr@koda.local", supRole);
         itAgent = saveUserWithPassword("agent.it", "agent.it@koda.local", agentRole);
 
-        SupportTeam itSupport = supportTeamRepository.save(TestDataFactory.supportTeam(null, "IT Support", true));
-        SupportTeam hrSupport = supportTeamRepository.save(TestDataFactory.supportTeam(null, "HR Support", true));
+        SupportTeam itSupport = supportTeamRepository
+                .save(TestDataFactory.supportTeam(null, "IT Support", true));
+        SupportTeam hrSupport = supportTeamRepository
+                .save(TestDataFactory.supportTeam(null, "HR Support", true));
 
         supportTeamMemberRepository.save(TestDataFactory.teamMember(null, itSupport, itSupervisor, true));
         supportTeamMemberRepository.save(TestDataFactory.teamMember(null, itSupport, itAgent, true));
@@ -104,7 +116,7 @@ class Weekly9RegressionAndAcceptanceTest {
     }
 
     @Test
-    @DisplayName("Acceptance Scenarios 1-6: End-to-End Flow, Isolasi Tim, Attachment Security, dan Scoped CSV Export")
+    @DisplayName("Acceptance Scenarios 1-6: Full Lifecycle (Hold, Continue, Reopen), Isolasi Tim, Ownership & Scoped Filtering")
     void fullEndToEndAcceptanceFlow() throws Exception {
         String req1Token = AuthTestSupport.loginAndGetToken(mockMvc, objectMapper, "req.satu", "Pass123!");
         String req2Token = AuthTestSupport.loginAndGetToken(mockMvc, objectMapper, "req.dua", "Pass123!");
@@ -119,34 +131,46 @@ class Weekly9RegressionAndAcceptanceTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {
+                          "categoryId": %d,
                           "title": "Keyboard Laptop Macet",
                           "description": "Tombol enter tidak merespons",
-                          "categoryId": %d,
-                          "type": "INCIDENT",
+                          "ticketType": "INCIDENT",
                           "priority": "HIGH"
                         }
                         """.formatted(hardwareCategory.getId())))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("OPEN"))
-                .andExpect(jsonPath("$.supportTeamName").value("IT Support"))
+                .andExpect(jsonPath("$.supportTeam.name").value("IT Support"))
                 .andReturn().getResponse().getContentAsString();
 
         JsonNode createdTicket = objectMapper.readTree(createResponse);
         long ticketId = createdTicket.get("id").asLong();
         String ticketNumber = createdTicket.get("ticketNumber").asText();
 
-        // Upload attachment valid (.txt) oleh Requester 1
-        MockMultipartFile validLog = new MockMultipartFile(
-                "file", "diagnostic.txt", "text/plain", "Keyboard diagnostic log OK".getBytes(StandardCharsets.UTF_8));
+        // Upload attachment valid (.png) oleh Requester 1
+        MockMultipartFile validScreenshot = new MockMultipartFile(
+                "file", "screenshot.png", "image/png", MINIMAL_VALID_PNG);
         String uploadResponse = mockMvc.perform(multipart("/api/v1/tickets/{id}/attachments", ticketId)
-                .file(validLog)
+                .file(validScreenshot)
                 .header("Authorization", AuthTestSupport.bearer(req1Token)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         long attachmentId = objectMapper.readTree(uploadResponse).get("id").asLong();
 
+        // Ownership & Scoped Filtering: Requester 2 ditolak akses detail & tidak
+        // melihat ticket di daftar filter
+        mockMvc.perform(get("/api/v1/tickets/{id}", ticketId)
+                .header("Authorization", AuthTestSupport.bearer(req2Token)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/tickets")
+                .param("status", "OPEN")
+                .param("priority", "HIGH")
+                .header("Authorization", AuthTestSupport.bearer(req2Token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+
         // Scenario 2: Supervisor HR ditolak menugaskan ticket milik IT Support
-        // (403/404)
         mockMvc.perform(post("/api/v1/tickets/{id}/assign", ticketId)
                 .header("Authorization", AuthTestSupport.bearer(hrSupToken))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -155,7 +179,7 @@ class Weekly9RegressionAndAcceptanceTest {
                         """.formatted(itAgent.getId())))
                 .andExpect(status().isForbidden());
 
-        // Supervisor IT Support berhasil menugaskan IT Agent
+        // Supervisor IT Support berhasil menugaskan IT Agent (version 0 -> 1)
         mockMvc.perform(post("/api/v1/tickets/{id}/assign", ticketId)
                 .header("Authorization", AuthTestSupport.bearer(itSupToken))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -165,9 +189,14 @@ class Weekly9RegressionAndAcceptanceTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("OPEN"));
 
-        // Scenario 3: Agent Start Working -> Public Reply -> Internal Note -> Resolve
+        // Scenario 3: Agent Start Working (1 -> 2), Public Reply & Internal Note, Hold
+        // (2 -> 3), Continue (3 -> 4), Resolve (4 -> 5)
         mockMvc.perform(post("/api/v1/tickets/{id}/start", ticketId)
-                .header("Authorization", AuthTestSupport.bearer(itAgentToken)))
+                .header("Authorization", AuthTestSupport.bearer(itAgentToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"version": 1}
+                        """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
 
@@ -175,33 +204,83 @@ class Weekly9RegressionAndAcceptanceTest {
                 .header("Authorization", AuthTestSupport.bearer(itAgentToken))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"content": "Internal check: flex cable longgar", "internal": true}
+                        {"content": "Sedang kami lakukan pengecekan fisik keyboard", "isInternal": false}
                         """))
                 .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/comments", ticketId)
+                .header("Authorization", AuthTestSupport.bearer(itAgentToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"content": "Internal check: flex cable longgar", "isInternal": true}
+                        """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/hold", ticketId)
+                .header("Authorization", AuthTestSupport.bearer(itAgentToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"pendingReason": "Menunggu konfirmasi jadwal penggantian unit", "version": 2}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/continue", ticketId)
+                .header("Authorization", AuthTestSupport.bearer(itAgentToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"version": 3}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
 
         mockMvc.perform(post("/api/v1/tickets/{id}/resolve", ticketId)
                 .header("Authorization", AuthTestSupport.bearer(itAgentToken))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"resolutionSummary": "Kabel fleksibel keyboard sudah diperbaiki"}
+                        {"resolutionSummary": "Kabel fleksibel keyboard sudah diperbaiki", "version": 4}
                         """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RESOLVED"));
 
-        // Scenario 4 & 6: Requester 2 tidak boleh mengakses ticket, lampiran, atau
-        // melihatnya di CSV Export
+        // Scenario 4: Requester 1 Reopen (5 -> 6), Agent Resolve ulang (6 -> 7),
+        // Requester 2 ditolak download attachment
+        mockMvc.perform(post("/api/v1/tickets/{id}/reopen", ticketId)
+                .header("Authorization", AuthTestSupport.bearer(req1Token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"version": 5}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/resolve", ticketId)
+                .header("Authorization", AuthTestSupport.bearer(itAgentToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"resolutionSummary": "Socket keyboard dikunci ulang dan diuji normal", "version": 6}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+
         mockMvc.perform(get("/api/v1/tickets/{id}/attachments/{attId}/download", ticketId, attachmentId)
                 .header("Authorization", AuthTestSupport.bearer(req2Token)))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(get("/api/v1/reports/tickets/export")
+        // Scenario 6: CSV Export tidak membocorkan ticket di luar scope akses Requester
+        // 2
+        mockMvc.perform(get("/api/v1/tickets/export/csv")
                 .header("Authorization", AuthTestSupport.bearer(req2Token)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString(ticketNumber))));
 
-        // Requester 1 mengonfirmasi penyelesaian (RESOLVED -> CLOSED)
+        // Requester 1 mengonfirmasi penyelesaian (RESOLVED -> CLOSED, version 7 -> 8)
         mockMvc.perform(post("/api/v1/tickets/{id}/confirm", ticketId)
-                .header("Authorization", AuthTestSupport.bearer(req1Token)))
+                .header("Authorization", AuthTestSupport.bearer(req1Token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"version": 7}
+                        """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CLOSED"));
     }

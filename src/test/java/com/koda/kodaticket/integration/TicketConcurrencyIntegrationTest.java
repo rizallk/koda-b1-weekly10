@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -76,9 +75,9 @@ class TicketConcurrencyIntegrationTest {
     supportTeamRepository.deleteAll();
     userRepository.deleteAll();
 
-    Role reqRole = roleRepository.findByName("REQUESTER").orElseThrow();
-    Role supRole = roleRepository.findByName("SUPERVISOR").orElseThrow();
-    Role agentRole = roleRepository.findByName("AGENT").orElseThrow();
+    Role reqRole = roleRepository.findByCode(Role.RoleCode.REQUESTER).orElseThrow();
+    Role supRole = roleRepository.findByCode(Role.RoleCode.SUPERVISOR).orElseThrow();
+    Role agentRole = roleRepository.findByCode(Role.RoleCode.AGENT).orElseThrow();
 
     User requester = userRepository.save(TestDataFactory.user(null, "req.conc", "req.conc@koda.local", true, reqRole));
     supervisor1 = userRepository.save(TestDataFactory.user(null, "sup1.conc", "sup1@koda.local", true, supRole));
@@ -135,10 +134,11 @@ class TicketConcurrencyIntegrationTest {
             supervisorUsername, "N/A", List.of(new SimpleGrantedAuthority("ROLE_SUPERVISOR"))));
     readyLatch.countDown();
     startLatch.await();
+
     try {
       ticketService.assign(sharedTicket.getId(), new TicketDto.AssignRequest(targetAgentId, version));
       return true;
-    } catch (ObjectOptimisticLockingFailureException ex) {
+    } catch (org.springframework.dao.OptimisticLockingFailureException ex) {
       return false;
     } finally {
       SecurityContextHolder.clearContext();

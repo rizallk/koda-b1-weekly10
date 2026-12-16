@@ -1,17 +1,16 @@
 package com.koda.kodaticket.exception;
 
 import java.net.URI;
-import java.nio.file.AccessDeniedException;
 import java.time.OffsetDateTime;
 import java.util.stream.Collectors;
-
-import javax.naming.AuthenticationException;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -62,13 +61,18 @@ public class GlobalExceptionHandler {
       InvalidCategoryRequestException.class,
       InvalidSupportTeamRequestException.class,
       InvalidUserRequestException.class,
-      AttachmentException.class,
       HttpMessageNotReadableException.class,
       MethodArgumentTypeMismatchException.class,
       MissingServletRequestParameterException.class
   })
   public ProblemDetail handleBadRequest(Exception ex, HttpServletRequest request) {
     return buildProblem(HttpStatus.BAD_REQUEST, "Bad Request", ex.getMessage(), request);
+  }
+
+  @ExceptionHandler(AttachmentException.class)
+  public ProblemDetail handleAttachmentException(AttachmentException ex, HttpServletRequest request) {
+    HttpStatus status = ex.getStatus() != null ? ex.getStatus() : HttpStatus.BAD_REQUEST;
+    return buildProblem(status, status.getReasonPhrase(), ex.getMessage(), request);
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -86,7 +90,7 @@ public class GlobalExceptionHandler {
 
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   public ProblemDetail handleMaxUploadSize(MaxUploadSizeExceededException ex, HttpServletRequest request) {
-    return buildProblem(HttpStatus.PAYLOAD_TOO_LARGE, "File Too Large",
+    return buildProblem(HttpStatus.CONTENT_TOO_LARGE, "File Too Large",
         "Ukuran file melebihi batas maksimal yang diizinkan", request);
   }
 

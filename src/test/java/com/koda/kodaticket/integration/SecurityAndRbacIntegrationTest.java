@@ -37,26 +37,26 @@ class SecurityAndRbacIntegrationTest {
   @Test
   @DisplayName("Register hanya memberikan role REQUESTER dan Login menghasilkan Bearer JWT valid")
   void registerAndLogin_ShouldGrantOnlyRequesterRoleAndIssueJwt() throws Exception {
-    // 1. Register user baru
     mockMvc.perform(post("/api/v1/auth/register")
         .contentType(MediaType.APPLICATION_JSON)
         .content("""
             {
               "username": "user.baru",
+              "employeeNumber": "EMP-9002",
+              "fullName": "User Baru",
               "email": "user.baru@koda.local",
-              "password": "PasswordKuat123!",
-              "fullName": "User Baru"
+              "phone": "081234567891",
+              "password": "PasswordKuat123!"
             }
             """))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.roles[0]").value("REQUESTER"));
 
-    // 2. Login untuk memperoleh JWT
     String loginResponse = mockMvc.perform(post("/api/v1/auth/login")
         .contentType(MediaType.APPLICATION_JSON)
         .content("""
             {
-              "username": "user.baru",
+              "usernameOrEmail": "user.baru",
               "password": "PasswordKuat123!"
             }
             """))
@@ -67,14 +67,12 @@ class SecurityAndRbacIntegrationTest {
     String token = json.get("accessToken").asText();
     assertThat(token).isNotBlank();
 
-    // 3. Akses endpoint /me menggunakan Bearer Token
-    mockMvc.perform(get("/api/v1/users/me")
+    mockMvc.perform(get("/api/v1/auth/me")
         .header("Authorization", "Bearer " + token))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.username").value("user.baru"));
 
-    // 4. Token tidak valid -> 401 Unauthorized
-    mockMvc.perform(get("/api/v1/users/me")
+    mockMvc.perform(get("/api/v1/auth/me")
         .header("Authorization", "Bearer token.palsu.invalid"))
         .andExpect(status().isUnauthorized());
   }

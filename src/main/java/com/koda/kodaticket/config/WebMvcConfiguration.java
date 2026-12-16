@@ -1,5 +1,6 @@
 package com.koda.kodaticket.config;
 
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 
 @Configuration(proxyBeanMethods = false)
 @RequiredArgsConstructor
+@EnableConfigurationProperties(CorsProperties.class)
 public class WebMvcConfiguration implements WebMvcConfigurer {
   private final HandlerLoggingInterceptor interceptor;
   private final CorsProperties corsProperties;
@@ -32,8 +34,9 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
 
     registry.addMapping("/api/v1/**")
         .allowedOrigins(allowedOrigins)
-        .allowedMethods("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH")
+        .allowedMethods("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
         .allowedHeaders(
+            HttpHeaders.AUTHORIZATION,
             HttpHeaders.ACCEPT,
             HttpHeaders.CONTENT_TYPE,
             CorrelationIdFilter.HEADER_NAME)

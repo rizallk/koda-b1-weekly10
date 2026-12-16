@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
@@ -22,6 +23,7 @@ import com.koda.kodaticket.category.model.Category;
 import com.koda.kodaticket.category.repository.CategoryRepository;
 import com.koda.kodaticket.team.model.SupportTeam;
 import com.koda.kodaticket.team.repository.SupportTeamMemberRepository;
+import com.koda.kodaticket.ticket.config.TicketProperties;
 import com.koda.kodaticket.ticket.dto.TicketDto;
 import com.koda.kodaticket.ticket.exception.TicketNotFoundException;
 import com.koda.kodaticket.ticket.exception.TicketRuleViolationException;
@@ -48,6 +50,7 @@ public class TicketService {
   private final SupportTeamMemberRepository memberRepository;
   private final TicketHistoryService historyService;
   private final CurrentUserService currentUserService;
+  private final TicketProperties ticketProperties;
 
   @Transactional
   public TicketDto.DetailResponse create(TicketDto.CreateRequest request) {
@@ -101,8 +104,16 @@ public class TicketService {
   @Transactional(readOnly = true)
   public Page<TicketDto.SummaryItem> findAll(TicketDto.FilterRequest filter, Pageable pageable) {
     User currentUser = currentUserService.getCurrentUser();
+
     Specification<Ticket> spec = buildScopedSpecification(currentUser, filter);
-    return ticketRepository.findAll(spec, pageable).map(TicketDto.SummaryItem::from);
+
+    int maxPageSize = ticketProperties != null ? ticketProperties.maxPageSize() : 100;
+
+    int safeSize = Math.min(pageable.getPageSize(), maxPageSize);
+
+    Pageable safePageable = PageRequest.of(pageable.getPageNumber(), safeSize, pageable.getSort());
+
+    return ticketRepository.findAll(spec, safePageable).map(TicketDto.SummaryItem::from);
   }
 
   @Transactional(readOnly = true)
@@ -240,11 +251,14 @@ public class TicketService {
     User actor = currentUserService.getCurrentUser();
     Ticket ticket = getTicketEntity(ticketId);
 
-    verifyVersion(ticket, request.version());
+    verifyVersion(ticket, request != null ? request.version() : null);
     verifyAssignedAgent(actor, ticket);
 
     if (ticket.getStatus() != Ticket.TicketStatus.IN_PROGRESS) {
       throw new TicketRuleViolationException("Hold hanya valid dari status IN_PROGRESS");
+    }
+    if (request == null || request.pendingReason() == null || request.pendingReason().isBlank()) {
+      throw new TicketRuleViolationException("Alasan pending wajib diisi");
     }
 
     Ticket.TicketStatus oldStatus = ticket.getStatus();
@@ -296,11 +310,14 @@ public class TicketService {
     User actor = currentUserService.getCurrentUser();
     Ticket ticket = getTicketEntity(ticketId);
 
-    verifyVersion(ticket, request.version());
+    verifyVersion(ticket, request != null ? request.version() : null);
     verifyAssignedAgent(actor, ticket);
 
     if (ticket.getStatus() != Ticket.TicketStatus.IN_PROGRESS) {
       throw new TicketRuleViolationException("Resolve hanya valid dari status IN_PROGRESS");
+    }
+    if (request == null || request.resolutionSummary() == null || request.resolutionSummary().isBlank()) {
+      throw new TicketRuleViolationException("Ringkasan penyelesaian wajib diisi");
     }
 
     Ticket.TicketStatus oldStatus = ticket.getStatus();
@@ -335,6 +352,7 @@ public class TicketService {
     Ticket.TicketStatus oldStatus = ticket.getStatus();
     ticket.setStatus(Ticket.TicketStatus.IN_PROGRESS);
     ticket.setResolvedAt(null);
+    ticket.setResolutionSummary(null);
     Ticket saved = ticketRepository.saveAndFlush(ticket);
 
     String note = (request != null && request.reason() != null && !request.reason().isBlank())
@@ -395,9 +413,11 @@ public class TicketService {
         throw new AccessDeniedException(
             "Hanya requester pemilik tiket atau supervisor tim yang dapat membatalkan tiket OPEN");
       }
-    } else if (ticket.getStatus() == Ticket.TicketStatus.IN_PROGRESS) {
+    } else if (ticket.getStatus() == Ticket.TicketStatus.IN_PROGRESS
+        || ticket.getStatus() == Ticket.TicketStatus.PENDING) {
       if (!isSupervisor) {
-        throw new AccessDeniedException("Hanya supervisor tim yang dapat membatalkan tiket IN_PROGRESS");
+        throw new AccessDeniedException(
+            "Hanya supervisor tim yang dapat membatalkan tiket " + ticket.getStatus());
       }
     } else {
       throw new TicketRuleViolationException("Tiket dengan status " + ticket.getStatus() + " tidak dapat dibatalkan");

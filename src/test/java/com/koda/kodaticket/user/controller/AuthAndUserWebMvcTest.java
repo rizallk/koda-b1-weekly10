@@ -4,12 +4,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,22 +19,26 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.koda.kodaticket.config.SecurityConfig;
 import com.koda.kodaticket.exception.GlobalExceptionHandler;
-import com.koda.kodaticket.user.dto.UserDto;
+import com.koda.kodaticket.user.dto.AuthDto;
 import com.koda.kodaticket.user.service.AuthService;
 import com.koda.kodaticket.user.service.CurrentUserService;
 import com.koda.kodaticket.user.service.UserService;
 
 @WebMvcTest(controllers = { AuthController.class, UserController.class })
-@Import(GlobalExceptionHandler.class)
+@Import({ GlobalExceptionHandler.class, SecurityConfig.class })
 class AuthAndUserWebMvcTest {
 
   @Autowired
   private MockMvc mockMvc;
 
+  @MockitoBean
+  private JwtDecoder jwtDecoder;
   @MockitoBean
   private AuthService authService;
   @MockitoBean
@@ -45,8 +49,8 @@ class AuthAndUserWebMvcTest {
   @Test
   @DisplayName("POST /api/v1/auth/register berhasil mengembalikan 201 Created dengan role REQUESTER")
   void register_WithValidPayload_ShouldReturn201() throws Exception {
-    var response = new UserDto.Response(
-        1L, "rizal.dev", "rizal@koda.local", "Mohalim Rizal", true, List.of("REQUESTER"));
+    var response = new AuthDto.UserSummary(
+        1L, "rizal.dev", "Mohalim Rizal", "rizal@koda.local", Set.of("REQUESTER"));
     when(authService.register(any())).thenReturn(response);
 
     mockMvc.perform(post("/api/v1/auth/register")
@@ -54,9 +58,11 @@ class AuthAndUserWebMvcTest {
         .content("""
             {
               "username": "rizal.dev",
+              "employeeNumber": "EMP-9001",
+              "fullName": "Mohalim Rizal",
               "email": "rizal@koda.local",
-              "password": "PasswordKuat123!",
-              "fullName": "Mohalim Rizal"
+              "phone": "081234567890",
+              "password": "PasswordKuat123!"
             }
             """))
         .andExpect(status().isCreated())
@@ -72,7 +78,7 @@ class AuthAndUserWebMvcTest {
         .contentType(MediaType.APPLICATION_JSON)
         .content("""
             {
-              "username": "rizal.dev",
+              "usernameOrEmail": "rizal.dev",
               "password": "salah"
             }
             """))
@@ -80,16 +86,16 @@ class AuthAndUserWebMvcTest {
   }
 
   @Test
-  @DisplayName("GET /api/v1/users/me tanpa token mengembalikan 401 Unauthorized")
+  @DisplayName("GET /api/v1/auth/me tanpa token mengembalikan 401 Unauthorized")
   void getCurrentUser_WithoutJwt_ShouldReturn401() throws Exception {
-    mockMvc.perform(get("/api/v1/users/me"))
+    mockMvc.perform(get("/api/v1/auth/me"))
         .andExpect(status().isUnauthorized());
   }
 
   @Test
-  @DisplayName("PATCH /api/v1/users/{id}/roles oleh REQUESTER ditolak 403 Forbidden (khusus ADMIN)")
+  @DisplayName("PUT /api/v1/users/{id}/roles oleh REQUESTER ditolak 403 Forbidden (khusus ADMIN)")
   void assignRole_AsNonAdmin_ShouldReturn403() throws Exception {
-    mockMvc.perform(patch("/api/v1/users/2/roles")
+    mockMvc.perform(put("/api/v1/users/2/roles")
         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_REQUESTER")))
         .contentType(MediaType.APPLICATION_JSON)
         .content("""

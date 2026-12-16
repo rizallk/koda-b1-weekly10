@@ -1,28 +1,92 @@
 @baseUrl = http://localhost:9098/api/v1
 
-### Get all categories
-GET {{baseUrl}}/categories/all
+### Setup: Login Admin & Requester
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
 
-### Get ticket by id
-GET {{baseUrl}}/categories/3
+{
+  "usernameOrEmail": "admin.kodaticket",
+  "password": "password"
+}
 
-### Add ticket
+###
+# @name loginRequester
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.rizal",
+  "password": "password"
+}
+
+@adminToken = {{loginAdmin.response.body.$.accessToken}}
+@reqToken = {{loginRequester.response.body.$.accessToken}}
+
+### [READ ALL] Daftar Semua Kategori -> 200 OK
+GET {{baseUrl}}/categories?activeOnly=false
+Authorization: Bearer {{reqToken}}
+
+### [READ ACTIVE] Daftar Kategori Aktif Saja -> 200 OK
+GET {{baseUrl}}/categories?activeOnly=true
+Authorization: Bearer {{reqToken}}
+
+### [READ BY ID] Detail Kategori -> 200 OK
+GET {{baseUrl}}/categories/1
+Authorization: Bearer {{reqToken}}
+
+### [CREATE - RBAC] Non-ADMIN Membuat Kategori -> 403 Forbidden
 POST {{baseUrl}}/categories
+Authorization: Bearer {{reqToken}}
 Content-Type: application/json
 
 {
-  "name": "HARDWARE",
-  "description": "Perangkat fisik internal perusahaan"
+  "supportTeamId": 1,
+  "code": "PRINTER_OPS",
+  "name": "Printer & Scanner",
+  "description": "Kendala perangkat cetak"
 }
 
-### Update ticket
-PUT {{baseUrl}}/categories/1
+### [CREATE] Buat Kategori Baru (ADMIN) -> 201 Created
+# @name createCategory
+POST {{baseUrl}}/categories
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "name": "tetsing",
-  "description": null
+  "supportTeamId": 1,
+  "code": "PERIPHERAL_HW",
+  "name": "Periferal & Aksesoris",
+  "description": "Mouse, keyboard, headset, dan docking station"
 }
 
-### Delete ticket
-DELETE {{baseUrl}}/categories/5
+@categoryId = {{createCategory.response.body.$.id}}
+
+### [UPDATE] Ubah Kategori & Target Support Team -> 200 OK
+PUT {{baseUrl}}/categories/{{categoryId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supportTeamId": 2,
+  "code": "PERIPHERAL_HW",
+  "name": "Periferal & Konektivitas",
+  "description": "Docking station, adapter LAN, dan periferal kerja"
+}
+
+### [UPDATE STATUS] Nonaktifkan Kategori -> 200 OK
+PATCH {{baseUrl}}/categories/{{categoryId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [DELETE - NEGATIVE] Hapus Kategori yang Masih Digunakan Tiket (ID 1 = HARDWARE) -> 409 Conflict
+DELETE {{baseUrl}}/categories/1
+Authorization: Bearer {{adminToken}}
+
+### [DELETE] Hapus Kategori yang Belum Memiliki Tiket -> 204 No Content
+DELETE {{baseUrl}}/categories/{{categoryId}}
+Authorization: Bearer {{adminToken}}
