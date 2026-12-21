@@ -50,12 +50,26 @@ Content-Type: application/json
   "password": "password"
 }
 
+###
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "admin.kodadesk",
+  "password": "password"
+}
+
+###
 @rizalToken = {{loginReqRizal.response.body.$.accessToken}}
 @nadiaToken = {{loginReqNadia.response.body.$.accessToken}}
 @spvItToken = {{loginSpvIt.response.body.$.accessToken}}
 @spvNetToken = {{loginSpvNet.response.body.$.accessToken}}
 @andiToken = {{loginAgentAndi.response.body.$.accessToken}}
 @agentAndiId = {{loginAgentAndi.response.body.$.user.id}}
+@adminToken = {{loginAdmin.response.body.$.accessToken}}
+@rizalId = {{loginReqRizal.response.body.$.user.id}}
+@spvItId = {{loginSpvIt.response.body.$.user.id}}
 
 ### [CREATE] Buat Tiket Baru (Auto-route ke IT Support, status OPEN) -> 201 Created
 # @name createTicket
@@ -71,10 +85,11 @@ Content-Type: application/json
   "priority": "HIGH"
 }
 
+###
 @ticketId = {{createTicket.response.body.$.id}}
 
 ### [READ ALL + FILTER] Daftar Tiket Ter-scope dengan Pagination -> 200 OK
-GET {{baseUrl}}/tickets?status=OPEN&priority=HIGH&page=0&size=10&sort=createdAt,desc
+GET {{baseUrl}}/tickets
 Authorization: Bearer {{rizalToken}}
 
 ### [READ SUMMARY] Ringkasan Jumlah Tiket per Status -> 200 OK
@@ -214,6 +229,7 @@ Content-Type: application/json
   "priority": "LOW"
 }
 
+###
 @cancelTicketId = {{ticketToCancel.response.body.$.id}}
 
 ###
@@ -223,5 +239,262 @@ Content-Type: application/json
 
 {
   "cancellationReason": "Salah memilih kategori layanan",
+  "version": 0
+}
+
+### ====================================================================
+### [ISACTIVE] Pengujian Bagian Data Nonaktif pada Ticket
+### ====================================================================
+
+### Setup: Buat tiket OPEN (v0) untuk uji penugasan data nonaktif
+# @name inactiveTestTicket
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Tiket uji validasi isActive false",
+  "description": "Digunakan untuk memverifikasi penolakan assign saat data nonaktif.",
+  "ticketType": "INCIDENT",
+  "priority": "MEDIUM"
+}
+
+###
+@inactiveTicketId = {{inactiveTestTicket.response.body.$.id}}
+@itTeamId = {{inactiveTestTicket.response.body.$.supportTeam.id}}
+
+### --- A. Category isActive = false ---
+### [ISACTIVE-A1] Nonaktifkan Category ID 1 (HARDWARE) -> 200 OK
+PATCH {{baseUrl}}/categories/1/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE-A2] Buat Tiket dengan Category Nonaktif -> 400 Bad Request
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Harus gagal karena kategori nonaktif",
+  "description": "Kategori HARDWARE sedang dinonaktifkan.",
+  "ticketType": "INCIDENT",
+  "priority": "LOW"
+}
+
+### [CLEANUP-A] Aktifkan kembali Category ID 1 -> 200 OK
+PATCH {{baseUrl}}/categories/1/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+### --- B. Support Team isActive = false ---
+### [ISACTIVE-B1] Nonaktifkan Support Team IT_SUPPORT -> 200 OK
+PATCH {{baseUrl}}/support-teams/{{itTeamId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE-B2] Buat Tiket pada Kategori dengan Support Team Nonaktif -> 400 Bad Request
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Harus gagal karena support team nonaktif",
+  "description": "Tim IT Support sedang dinonaktifkan.",
+  "ticketType": "INCIDENT",
+  "priority": "LOW"
+}
+
+# ===========================================
+
+### [ISACTIVE-B3] Assign Tiket saat Support Team Nonaktif -> 400 Bad Request
+POST {{baseUrl}}/tickets/{{inactiveTicketId}}/assign
+Authorization: Bearer {{spvItToken}}
+Content-Type: application/json
+
+{
+  "assigneeId": {{agentAndiId}},
+  "version": 0
+}
+
+### [CLEANUP-B] Aktifkan kembali Support Team IT_SUPPORT -> 200 OK
+PATCH {{baseUrl}}/support-teams/{{itTeamId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+### --- C. Support Team Member isActive = false ---
+### [ISACTIVE-C1] Nonaktifkan Keanggotaan Agent Andi -> 200 OK
+PUT {{baseUrl}}/support-teams/{{itTeamId}}/members/{{agentAndiId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "memberRole": "AGENT",
+  "isActive": false
+}
+
+### [ISACTIVE-C2] Assign Tiket ke Agent dengan Keanggotaan Nonaktif -> 400 Bad Request
+POST {{baseUrl}}/tickets/{{inactiveTicketId}}/assign
+Authorization: Bearer {{spvItToken}}
+Content-Type: application/json
+
+{
+  "assigneeId": {{agentAndiId}},
+  "version": 0
+}
+
+### [CLEANUP-C1] Aktifkan kembali Keanggotaan Agent Andi -> 200 OK
+PUT {{baseUrl}}/support-teams/{{itTeamId}}/members/{{agentAndiId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "memberRole": "AGENT",
+  "isActive": true
+}
+
+### [ISACTIVE-C3] Nonaktifkan Keanggotaan Supervisor IT Support -> 200 OK
+PUT {{baseUrl}}/support-teams/{{itTeamId}}/members/{{spvItId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "memberRole": "SUPERVISOR",
+  "isActive": false
+}
+
+### [ISACTIVE-C4] Assign Tiket oleh Supervisor dengan Keanggotaan Nonaktif -> 403 Forbidden
+POST {{baseUrl}}/tickets/{{inactiveTicketId}}/assign
+Authorization: Bearer {{spvItToken}}
+Content-Type: application/json
+
+{
+  "assigneeId": {{agentAndiId}},
+  "version": 0
+}
+
+### [CLEANUP-C2] Aktifkan kembali Keanggotaan Supervisor IT Support -> 200 OK
+PUT {{baseUrl}}/support-teams/{{itTeamId}}/members/{{spvItId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "memberRole": "SUPERVISOR",
+  "isActive": true
+}
+
+### --- D. User isActive = false ---
+### [ISACTIVE-D1] Nonaktifkan Akun Requester (req.rizal) -> 200 OK
+PATCH {{baseUrl}}/users/{{rizalId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE-D2] Buat Tiket oleh Requester Nonaktif (Token Lama) -> 403 Forbidden
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Harus gagal karena akun requester nonaktif",
+  "description": "Token JWT lama tetap harus ditolak.",
+  "ticketType": "INCIDENT",
+  "priority": "LOW"
+}
+
+### [CLEANUP-D1] Aktifkan kembali Akun Requester -> 200 OK
+PATCH {{baseUrl}}/users/{{rizalId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+### [ISACTIVE-D3] Nonaktifkan Akun Agent (agent.andi) -> 200 OK
+PATCH {{baseUrl}}/users/{{agentAndiId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE-D4] Assign Tiket ke Akun Agent Nonaktif -> 400 Bad Request
+POST {{baseUrl}}/tickets/{{inactiveTicketId}}/assign
+Authorization: Bearer {{spvItToken}}
+Content-Type: application/json
+
+{
+  "assigneeId": {{agentAndiId}},
+  "version": 0
+}
+
+### [CLEANUP-D2] Aktifkan kembali Akun Agent -> 200 OK
+PATCH {{baseUrl}}/users/{{agentAndiId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+### [ISACTIVE-D5] Nonaktifkan Akun Supervisor (spv.itsupport) -> 200 OK
+PATCH {{baseUrl}}/users/{{spvItId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE-D6] Assign Tiket oleh Supervisor Nonaktif (Token Lama) -> 403 Forbidden
+POST {{baseUrl}}/tickets/{{inactiveTicketId}}/assign
+Authorization: Bearer {{spvItToken}}
+Content-Type: application/json
+
+{
+  "assigneeId": {{agentAndiId}},
+  "version": 0
+}
+
+### [CLEANUP-D3] Aktifkan kembali Akun Supervisor -> 200 OK
+PATCH {{baseUrl}}/users/{{spvItId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+### [CLEANUP-FINAL] Batalkan Tiket Uji (version tetap 0) -> 200 OK
+POST {{baseUrl}}/tickets/{{inactiveTicketId}}/cancel
+Authorization: Bearer {{rizalToken}}
+Content-Type: application/json
+
+{
+  "cancellationReason": "Selesai pengujian skenario isActive=false",
   "version": 0
 }

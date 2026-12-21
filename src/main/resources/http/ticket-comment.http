@@ -20,6 +20,7 @@ Content-Type: application/json
   "password": "password"
 }
 
+###
 @rizalToken = {{loginRizal.response.body.$.accessToken}}
 @andiToken = {{loginAndi.response.body.$.accessToken}}
 
@@ -37,6 +38,7 @@ Content-Type: application/json
   "priority": "MEDIUM"
 }
 
+###
 @ticketId = {{targetTicket.response.body.$.id}}
 
 ### [CREATE PUBLIC] Requester Menambahkan Komentar Publik -> 201 Created

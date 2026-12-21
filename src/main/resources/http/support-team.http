@@ -6,7 +6,7 @@ POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "usernameOrEmail": "admin.kodaticket",
+  "usernameOrEmail": "admin.kodadesk",
   "password": "password"
 }
 
@@ -20,8 +20,31 @@ Content-Type: application/json
   "password": "password"
 }
 
+###
+# @name loginAgentAndi
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "agent.andi",
+  "password": "password"
+}
+
+###
+# @name loginAgentDewi
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "agent.dewi",
+  "password": "password"
+}
+
+###
 @adminToken = {{loginAdmin.response.body.$.accessToken}}
 @reqToken = {{loginRequester.response.body.$.accessToken}}
+@agentAndiId = {{loginAgentAndi.response.body.$.user.id}}
+@agentDewiId = {{loginAgentDewi.response.body.$.user.id}}
 
 ### [READ ALL] Daftar Semua Support Team -> 200 OK
 GET {{baseUrl}}/support-teams
@@ -54,6 +77,7 @@ Content-Type: application/json
   "description": "Tim penanganan insiden keamanan informasi"
 }
 
+###
 @teamId = {{createTeam.response.body.$.id}}
 
 ### [UPDATE] Perbarui Data Support Team -> 200 OK
@@ -100,10 +124,107 @@ Content-Type: application/json
   "isActive": false
 }
 
+### [MEMBER - UPDATE NEGATIVE] Aktifkan Anggota saat Support Team Nonaktif -> 409 Conflict
+PUT {{baseUrl}}/support-teams/{{teamId}}/members/4
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "memberRole": "SUPERVISOR",
+  "isActive": true
+}
+
+### [ISACTIVE - ADD MEMBER NEGATIVE] Tambah Anggota ke Support Team Nonaktif -> 409 Conflict
+POST {{baseUrl}}/support-teams/{{teamId}}/members
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "userId": {{agentDewiId}},
+  "memberRole": "AGENT"
+}
+
+### [ISACTIVE - CATEGORY NEGATIVE] Buat Kategori ke Support Team Nonaktif -> 409 Conflict
+POST {{baseUrl}}/categories
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supportTeamId": {{teamId}},
+  "code": "SEC_INACTIVE_CAT",
+  "name": "Kategori Tim Nonaktif",
+  "description": "Harus ditolak karena support team nonaktif"
+}
+
+### [ISACTIVE - SETUP] Aktifkan Kembali Tim & Nonaktifkan User agent.andi -> 200 & 200 OK
+PATCH {{baseUrl}}/support-teams/{{teamId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+###
+PATCH {{baseUrl}}/users/{{agentAndiId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE - MEMBER UPDATE NEGATIVE] Aktifkan Keanggotaan saat Akun User Nonaktif -> 409 Conflict
+PUT {{baseUrl}}/support-teams/{{teamId}}/members/{{agentAndiId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "memberRole": "SUPERVISOR",
+  "isActive": true
+}
+
+### [ISACTIVE - CLEANUP] Aktifkan Kembali User agent.andi & Nonaktifkan Tim Uji -> 200 & 200 OK
+PATCH {{baseUrl}}/users/{{agentAndiId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+###
+PATCH {{baseUrl}}/support-teams/{{teamId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
 ### [DELETE - NEGATIVE] Hapus Support Team yang Masih Terkait Kategori/Tiket (ID 1) -> 409 Conflict
 DELETE {{baseUrl}}/support-teams/1
 Authorization: Bearer {{adminToken}}
 
-### [DELETE] Hapus Support Team Kosong -> 204 No Content
+### [DELETE - NEGATIVE] Hapus Support Team yang Masih Memiliki Anggota -> 409 Conflict
 DELETE {{baseUrl}}/support-teams/{{teamId}}
+Authorization: Bearer {{adminToken}}
+
+### [CREATE - EMPTY] Buat Support Team Kosong untuk Uji Delete (ADMIN) -> 201 Created
+# @name createEmptyTeam
+POST {{baseUrl}}/support-teams
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "code": "TEMP_EMPTY_OPS",
+  "name": "Temporary Empty Team",
+  "description": "Tim kosong untuk verifikasi DELETE 204 No Content"
+}
+
+###
+@emptyTeamId = {{createEmptyTeam.response.body.$.id}}
+
+### [DELETE] Hapus Support Team Kosong -> 204 No Content
+DELETE {{baseUrl}}/support-teams/{{emptyTeamId}}
 Authorization: Bearer {{adminToken}}

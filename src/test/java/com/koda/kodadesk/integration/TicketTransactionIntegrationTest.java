@@ -1,0 +1,117 @@
+package com.koda.kodadesk.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
+
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import com.koda.kodadesk.category.model.Category;
+import com.koda.kodadesk.category.repository.CategoryRepository;
+import com.koda.kodadesk.config.PostgresTestContainerConfig;
+import com.koda.kodadesk.support.TestDataFactory;
+import com.koda.kodadesk.team.model.SupportTeam;
+import com.koda.kodadesk.team.repository.SupportTeamMemberRepository;
+import com.koda.kodadesk.team.repository.SupportTeamRepository;
+import com.koda.kodadesk.ticket.dto.TicketDto;
+import com.koda.kodadesk.ticket.history.repository.TicketHistoryRepository;
+import com.koda.kodadesk.ticket.model.Ticket;
+import com.koda.kodadesk.ticket.repository.TicketRepository;
+import com.koda.kodadesk.ticket.service.TicketService;
+import com.koda.kodadesk.user.model.Role;
+import com.koda.kodadesk.user.model.User;
+import com.koda.kodadesk.user.repository.RoleRepository;
+import com.koda.kodadesk.user.repository.UserRepository;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@Import(PostgresTestContainerConfig.class)
+class TicketTransactionIntegrationTest {
+
+  @Autowired
+  private TicketService ticketService;
+  @Autowired
+  private TicketRepository ticketRepository;
+  @Autowired
+  private UserRepository userRepository;
+  @Autowired
+  private RoleRepository roleRepository;
+  @Autowired
+  private SupportTeamRepository supportTeamRepository;
+  @Autowired
+  private SupportTeamMemberRepository supportTeamMemberRepository;
+  @Autowired
+  private CategoryRepository categoryRepository;
+
+  @MockitoSpyBean
+  private TicketHistoryRepository ticketHistoryRepository;
+
+  private User supervisor;
+  private User agent;
+  private Ticket ticket;
+
+  @BeforeEach
+  void setUp() {
+    reset(ticketHistoryRepository);
+    ticketHistoryRepository.deleteAll();
+    ticketRepository.deleteAll();
+    supportTeamMemberRepository.deleteAll();
+    categoryRepository.deleteAll();
+    supportTeamRepository.deleteAll();
+    userRepository.deleteAll();
+
+    Role reqRole = roleRepository.findByCode(Role.RoleCode.REQUESTER).orElseThrow();
+    Role supRole = roleRepository.findByCode(Role.RoleCode.SUPERVISOR).orElseThrow();
+    Role agentRole = roleRepository.findByCode(Role.RoleCode.AGENT).orElseThrow();
+
+    User requester = userRepository.save(TestDataFactory.user(null, "req.tx", "req.tx@koda.local", true, reqRole));
+    supervisor = userRepository.save(TestDataFactory.user(null, "sup.tx", "sup.tx@koda.local", true, supRole));
+    agent = userRepository.save(TestDataFactory.user(null, "agent.tx", "agent.tx@koda.local", true, agentRole));
+
+    SupportTeam team = supportTeamRepository.save(TestDataFactory.supportTeam(null, "IT Support", true));
+    supportTeamMemberRepository.save(TestDataFactory.teamMember(null, team, supervisor, true));
+    supportTeamMemberRepository.save(TestDataFactory.teamMember(null, team, agent, true));
+
+    Category category = categoryRepository.save(TestDataFactory.category(null, "Hardware", team, true));
+    ticket = ticketRepository.save(
+        TestDataFactory.ticket(null, "TKT-TX-001", requester, category, team, null, Ticket.TicketStatus.OPEN));
+  }
+
+  @Test
+  @DisplayName("Rollback @Transactional: jika pencatatan TicketHistory gagal, assignment ticket ikut di-rollback")
+  void assignTicket_WhenHistoryFails_ShouldRollbackTicketUpdate() {
+    doThrow(new RuntimeException("Database error saat insert ticket_histories"))
+        .when(ticketHistoryRepository).save(any());
+
+    SecurityContextHolder.getContext().setAuthentication(
+        new UsernamePasswordAuthenticationToken(
+            supervisor.getUsername(), "N/A", List.of(new SimpleGrantedAuthority("ROLE_SUPERVISOR"))));
+
+    try {
+      assertThatThrownBy(
+          () -> ticketService.assign(ticket.getId(), new TicketDto.AssignRequest(agent.getId(), ticket.getVersion())))
+          .isInstanceOf(RuntimeException.class);
+    } finally {
+      SecurityContextHolder.clearContext();
+      reset(ticketHistoryRepository);
+    }
+
+    Ticket afterRollback = ticketRepository.findById(ticket.getId()).orElseThrow();
+    assertThat(afterRollback.getAssignee()).isNull();
+    assertThat(ticketHistoryRepository.count()).isZero();
+  }
+}

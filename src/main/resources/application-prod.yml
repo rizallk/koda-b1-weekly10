@@ -3,8 +3,8 @@ server:
 
 logging:
   level:
-    root: INFO 
-    '[com.koda.kodaticket]': INFO 
+    root: INFO
+    '[com.koda.kodadesk]': INFO
 
 management:
   endpoints:
@@ -17,6 +17,6 @@ management:
       show-details: never
       show-components: never
 
-kodaticket:
+kodadesk:
   ticket:
     max-page-size: ${TICKET_MAX_PAGE_SIZE:50}

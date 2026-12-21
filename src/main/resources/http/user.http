@@ -9,7 +9,7 @@ Content-Type: application/json
   "username": "user.crudtest",
   "employeeNumber": "EMP-8810",
   "fullName": "User CRUD Test",
-  "email": "crudtest@kodaticket.local",
+  "email": "crudtest@kodadesk.local",
   "phone": "081299990010",
   "password": "PasswordKuat123!"
 }
@@ -20,7 +20,7 @@ POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "usernameOrEmail": "admin.kodaticket",
+  "usernameOrEmail": "admin.kodadesk",
   "password": "password"
 }
 
@@ -34,9 +34,21 @@ Content-Type: application/json
   "password": "password"
 }
 
+### Setup: Login user.crudtest sebelum dinonaktifkan -> 200 OK
+# @name loginTargetUser
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "user.crudtest",
+  "password": "PasswordKuat123!"
+}
+
+###
 @adminToken = {{loginAdmin.response.body.$.accessToken}}
 @reqToken = {{loginRequester.response.body.$.accessToken}}
 @targetUserId = {{createTargetUser.response.body.$.id}}
+@targetUserToken = {{loginTargetUser.response.body.$.accessToken}}
 
 ### [READ ALL] Daftar Semua User (ADMIN) -> 200 OK
 GET {{baseUrl}}/users
@@ -66,6 +78,42 @@ Content-Type: application/json
 
 {
   "isActive": false
+}
+
+### [ISACTIVE - LOGIN NEGATIVE] Login dengan Akun Nonaktif -> 401 Unauthorized
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "user.crudtest",
+  "password": "PasswordKuat123!"
+}
+
+### [ISACTIVE - AUTH ME NEGATIVE] Akses /auth/me dengan Token Lama Akun Nonaktif -> 403 Forbidden
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{targetUserToken}}
+
+### [ISACTIVE - TICKET NEGATIVE] Buat Tiket dengan Token Lama Akun Nonaktif -> 403 Forbidden
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{targetUserToken}}
+Content-Type: application/json
+
+{
+  "categoryId": 1,
+  "title": "Uji user nonaktif buat tiket",
+  "description": "Harus ditolak karena akun sudah dinonaktifkan.",
+  "ticketType": "INCIDENT",
+  "priority": "LOW"
+}
+
+### [ISACTIVE - TEAM MEMBER NEGATIVE] Tambah User Nonaktif ke Support Team -> 409 Conflict
+POST {{baseUrl}}/support-teams/1/members
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "userId": {{targetUserId}},
+  "memberRole": "AGENT"
 }
 
 ### [DELETE - NEGATIVE] Hapus User yang Masih Memiliki Relasi Tiket (ID 6 = req.rizal) -> 409 Conflict

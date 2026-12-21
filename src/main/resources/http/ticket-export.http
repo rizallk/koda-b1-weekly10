@@ -6,7 +6,7 @@ POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "usernameOrEmail": "admin.kodaticket",
+  "usernameOrEmail": "admin.kodadesk",
   "password": "password"
 }
 
@@ -30,6 +30,7 @@ Content-Type: application/json
   "password": "password"
 }
 
+###
 @adminToken = {{loginAdmin.response.body.$.accessToken}}
 @spvItToken = {{loginSpvIt.response.body.$.accessToken}}
 @nadiaToken = {{loginReqNadia.response.body.$.accessToken}}

@@ -3,16 +3,16 @@ spring:
     properties:
       hibernate:
         format_sql: true
-  
+
   flyway:
     locations:
-    - classpath:db/migration
-    - classpath:db/dev-migration
+      - classpath:db/migration
+      - classpath:db/dev-migration
 
 logging:
   level:
     root: info
-    '[com.koda.kodaticket]': DEBUG
+    '[com.koda.kodadesk]': DEBUG
 
 management:
   endpoints:
@@ -24,7 +24,7 @@ management:
       show-details: always
       show-components: always
 
-kodaticket:
+kodadesk:
   ticket:
     max-page-size: 100
     export:
@@ -38,4 +38,10 @@ springdoc:
     enabled: true
     path: /swagger-ui.html
     tags-sorter: alpha
+    operations-sorter: method
     doc-expansion: none
+    persist-authorization: true
+    display-request-duration: true
+    filter: true
+    try-it-out-enabled: true
+    default-models-expand-depth: 1

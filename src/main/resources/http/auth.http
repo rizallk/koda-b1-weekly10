@@ -9,7 +9,7 @@ Content-Type: application/json
   "username": "req.restclient",
   "employeeNumber": "EMP-8801",
   "fullName": "Penguji REST Client",
-  "email": "restclient@kodaticket.local",
+  "email": "restclient@kodadesk.local",
   "phone": "081299990001",
   "password": "PasswordKuat123!"
 }
@@ -22,7 +22,7 @@ Content-Type: application/json
   "username": "req.restclient",
   "employeeNumber": "EMP-8802",
   "fullName": "Duplikat User",
-  "email": "restclient@kodaticket.local",
+  "email": "restclient@kodadesk.local",
   "phone": "081299990002",
   "password": "PasswordKuat123!"
 }
@@ -42,7 +42,7 @@ POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "usernameOrEmail": "restclient@kodaticket.local",
+  "usernameOrEmail": "restclient@kodadesk.local",
   "password": "PasswordKuat123!"
 }
 
@@ -55,6 +55,7 @@ Content-Type: application/json
   "password": "PasswordSalah123!"
 }
 
+###
 @userToken = {{loginUser.response.body.$.accessToken}}
 
 ### [READ] Get Current User Profile (/auth/me) -> 200 OK
@@ -63,3 +64,50 @@ Authorization: Bearer {{userToken}}
 
 ### [READ - NEGATIVE] Get Current User Tanpa Token -> 401 Unauthorized
 GET {{baseUrl}}/auth/me
+
+# ============================================
+
+### [ISACTIVE - SETUP] Login Admin & Nonaktifkan req.restclient -> 200 & 200 OK
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "admin.kodadesk",
+  "password": "password"
+}
+
+###
+@adminToken = {{loginAdmin.response.body.$.accessToken}}
+@registeredUserId = {{registerUser.response.body.$.id}}
+
+###
+PATCH {{baseUrl}}/users/{{registeredUserId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE - LOGIN NEGATIVE] Login User Nonaktif -> 401 Unauthorized
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "req.restclient",
+  "password": "PasswordKuat123!"
+}
+
+### [ISACTIVE - ME NEGATIVE] Get Current User dengan Token Lama -> 403 Forbidden
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{userToken}}
+
+### [ISACTIVE - CLEANUP] Aktifkan Kembali req.restclient -> 200 OK
+PATCH {{baseUrl}}/users/{{registeredUserId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}

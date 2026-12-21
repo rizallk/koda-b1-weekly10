@@ -9,9 +9,9 @@
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.koda</groupId>
-	<artifactId>kodaticket</artifactId>
+	<artifactId>kodadesk</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name>kodaticket</name>
+	<name>kodadesk</name>
 	<description/>
 	<url/>
 	<licenses>
@@ -124,6 +124,12 @@
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
+		</dependency>
+
+		<dependency>
+			<groupId>org.bouncycastle</groupId>
+			<artifactId>bcprov-jdk18on</artifactId>
+			<version>1.87</version>
 		</dependency>
 
 		<dependency>

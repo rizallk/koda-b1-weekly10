@@ -7,8 +7,10 @@ target/
 /storage/
 /fixtures/
 /downloaded-*
-!**/kodaticket/storage
-kodaticket_context.txt
+!**/kodadesk/storage
+*.txt
+*.ps1
+kodadesk_context/
 
 ### STS ###
 .apt_generated

@@ -6,7 +6,7 @@ POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "usernameOrEmail": "admin.kodaticket",
+  "usernameOrEmail": "admin.kodadesk",
   "password": "password"
 }
 
@@ -20,15 +20,16 @@ Content-Type: application/json
   "password": "password"
 }
 
+###
 @adminToken = {{loginAdmin.response.body.$.accessToken}}
 @reqToken = {{loginRequester.response.body.$.accessToken}}
 
 ### [READ ALL] Daftar Semua Kategori -> 200 OK
-GET {{baseUrl}}/categories?activeOnly=false
+GET {{baseUrl}}/categories?isActive=false
 Authorization: Bearer {{reqToken}}
 
 ### [READ ACTIVE] Daftar Kategori Aktif Saja -> 200 OK
-GET {{baseUrl}}/categories?activeOnly=true
+GET {{baseUrl}}/categories?isActive=true
 Authorization: Bearer {{reqToken}}
 
 ### [READ BY ID] Detail Kategori -> 200 OK
@@ -60,6 +61,7 @@ Content-Type: application/json
   "description": "Mouse, keyboard, headset, dan docking station"
 }
 
+###
 @categoryId = {{createCategory.response.body.$.id}}
 
 ### [UPDATE] Ubah Kategori & Target Support Team -> 200 OK
@@ -82,6 +84,71 @@ Content-Type: application/json
 {
   "isActive": false
 }
+
+### [ISACTIVE - NEGATIVE] Buat Tiket Menggunakan Kategori Nonaktif -> 400 Bad Request
+POST {{baseUrl}}/tickets
+Authorization: Bearer {{reqToken}}
+Content-Type: application/json
+
+{
+  "categoryId": {{categoryId}},
+  "title": "Uji kategori nonaktif",
+  "description": "Pembuatan tiket harus ditolak karena kategori nonaktif.",
+  "ticketType": "SERVICE_REQUEST",
+  "priority": "LOW"
+}
+
+### [ISACTIVE - SETUP] Buat & Nonaktifkan Support Team Sementara -> 201 & 200 OK
+# @name createInactiveTeamForCat
+POST {{baseUrl}}/support-teams
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "code": "CAT_INACTIVE_TEAM",
+  "name": "Inactive Team for Category Test",
+  "description": "Tim sementara untuk uji validasi routing kategori"
+}
+
+###
+@inactiveTeamId = {{createInactiveTeamForCat.response.body.$.id}}
+
+###
+PATCH {{baseUrl}}/support-teams/{{inactiveTeamId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+### [ISACTIVE - NEGATIVE] Buat Kategori ke Support Team Nonaktif -> 409 Conflict
+POST {{baseUrl}}/categories
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supportTeamId": {{inactiveTeamId}},
+  "code": "BLOCKED_BY_INACTIVE_TEAM",
+  "name": "Kategori Terblokir",
+  "description": "Harus ditolak karena support team tujuan nonaktif"
+}
+
+### [ISACTIVE - NEGATIVE] Update Kategori ke Support Team Nonaktif -> 409 Conflict
+PUT {{baseUrl}}/categories/{{categoryId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supportTeamId": {{inactiveTeamId}},
+  "code": "PERIPHERAL_HW",
+  "name": "Periferal & Konektivitas",
+  "description": "Pemindahan routing ke tim nonaktif harus ditolak"
+}
+
+### [ISACTIVE - CLEANUP] Hapus Support Team Sementara -> 204 No Content
+DELETE {{baseUrl}}/support-teams/{{inactiveTeamId}}
+Authorization: Bearer {{adminToken}}
 
 ### [DELETE - NEGATIVE] Hapus Kategori yang Masih Digunakan Tiket (ID 1 = HARDWARE) -> 409 Conflict
 DELETE {{baseUrl}}/categories/1

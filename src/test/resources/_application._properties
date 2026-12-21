@@ -3,7 +3,7 @@
 #   org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,\
 #   org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
 
-# spring.datasource.url=jdbc:postgresql://localhost:5432/koda_ticket
+# spring.datasource.url=jdbc:postgresql://localhost:5432/kodadesk
 # spring.datasource.username=postgres
 # spring.datasource.password=admin123
 # spring.jpa.hibernate.ddl-auto=validate
